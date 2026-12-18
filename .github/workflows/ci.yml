@@ -31,4 +31,10 @@ jobs:
           repository: bradwestness/verifiedmark
           path: .verifiedmark-reference
           ref: v0.2.0
-      - run: deno task conformance:reports .verifiedmark-reference
+      - name: Check out the upstream TypeScript profile fixtures
+        uses: actions/checkout@v7
+        with:
+          repository: bradwestness/verifiedmark
+          path: .verifiedmark-profile
+          ref: d10c3c894cbd6cf7c515244761314a2a5e5c1d9f # TypeScript profile draft corpus
+      - run: deno task conformance:reports .verifiedmark-reference .verifiedmark-profile

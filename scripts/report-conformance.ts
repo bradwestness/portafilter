@@ -3,6 +3,7 @@ import { verify } from "../mod.ts";
 const pin = "3dcc2150369b735473c713cfd31edaed0d92d289";
 const root = Deno.cwd();
 const checkout = Deno.args[0] ?? "../verifiedmark";
+const profileCheckout = Deno.args[1];
 const work = await Deno.makeTempDir({ prefix: "portafilter-conformance-" });
 
 async function command(program: string, args: string[]): Promise<string> {
@@ -35,6 +36,46 @@ async function reference(path: string, expected: boolean): Promise<void> {
       `Unexpected frozen reference verdict for ${path}:\n${output}`,
     );
   }
+}
+
+async function checkProfileVerdicts(checkout: string): Promise<void> {
+  const corpus = `${checkout}/conformance`;
+  const manifest: {
+    profile: string;
+    core: string;
+    fixtures: Record<string, { passed: boolean; stage: string }>;
+  } = JSON.parse(await Deno.readTextFile(`${corpus}/typescript-verdicts.json`));
+  const cases = Object.entries(manifest.fixtures);
+  if (
+    manifest.profile !== "verifiedmark-ts/0.1" ||
+    manifest.core !== "verifiedmark-core/0.2" || !cases.length
+  ) {
+    throw new Error(
+      "Expected a populated upstream TypeScript verdict manifest.",
+    );
+  }
+  for (const [index, [spec, expected]] of cases.entries()) {
+    const report = await verify([`${corpus}/${spec}`]);
+    if (
+      report.profile !== manifest.profile ||
+      report.extensions.core_baseline !== manifest.core ||
+      report.passed !== expected.passed || report.stage !== expected.stage
+    ) {
+      throw new Error(
+        `${spec}: expected ${manifest.profile} on ${manifest.core}, ` +
+          `${expected.stage} (passed=${expected.passed}); ` +
+          `got ${report.profile} on ${report.extensions.core_baseline}, ` +
+          `${report.stage} (passed=${report.passed})\n` +
+          JSON.stringify(report.diagnostics),
+      );
+    }
+    const path = `${work}/profile-report-${index}.json`;
+    await Deno.writeTextFile(path, JSON.stringify(report));
+    await reference(path, true);
+  }
+  console.log(
+    `Matched ${cases.length} upstream TypeScript and JavaScript verdicts.`,
+  );
 }
 
 try {
@@ -85,6 +126,7 @@ try {
   console.log(
     `Frozen reference accepted the expected classifications for ${cases} report fixtures and ${reports.length} generated reports.`,
   );
+  if (profileCheckout) await checkProfileVerdicts(profileCheckout);
 } finally {
   await Deno.remove(work, { recursive: true });
 }

@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+- Check the pinned upstream TypeScript and JavaScript execution verdicts in CI.
+
 - Verify exact JSR releases immediately after publishing and support JSR-only
   installation checks in GitHub Actions.
 

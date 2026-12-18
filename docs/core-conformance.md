@@ -16,11 +16,14 @@ remains partial, as reported in `extensions.core_conformance`.
   exhaustive state machines, interaction sequences, portable scalar examples,
   virtual HTTP request and response bytes, portable integer and byte calls,
   immutable and optional record invariants, and seeded stateful host operations.
+- CI runs the [upstream TypeScript and checked JavaScript verdicts](https://github.com/bradwestness/verifiedmark/blob/d10c3c894cbd6cf7c515244761314a2a5e5c1d9f/conformance/typescript-verdicts.json) and validates the emitted reports with the frozen reference.
 
 Run `deno task ci` for the structural and executable checks.
 Run `deno task conformance:reports ../verifiedmark` with Git, Python 3, and a
 neighboring VerifiedMark checkout containing the `v0.2.0` tag. The report check
 runs the reference code from the pinned tag.
+Pass a second checkout path containing the TypeScript draft fixtures to run
+the upstream profile verdicts in the same audit.
 
 ## Mandatory execution gates
 
