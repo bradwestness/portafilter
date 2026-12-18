@@ -235,12 +235,9 @@ export async function loadGraph(
     const runnerModule = `${folder}/${basename}`;
     const snapshot = `${temp}/modules/${runnerModule}`;
     await Deno.mkdir(`${temp}/modules/${folder}`);
-    const original = path === rootPath && override !== undefined
+    const source = path === rootPath && override !== undefined
       ? override
       : await readArtifact(directory, basename);
-    const source = basename.endsWith(".js")
-      ? "// @ts-check\n" + original
-      : original;
     await Deno.writeTextFile(snapshot, source);
     const module = await loadImplementation(temp, snapshot);
     const linked = await linkImports(

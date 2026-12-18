@@ -36,7 +36,8 @@ async function fixture(
     );
     const declaration = language === "ts"
       ? "export function calculate(value: bigint): bigint"
-      : "/** @param value {bigint} @returns {bigint} */\n" +
+      : "#!/usr/bin/env -S deno run\n" +
+        "/** @param value {bigint} @returns {bigint} */\n" +
         "export function calculate(value)";
     await Deno.writeTextFile(
       `${dir}/integer.${language}`,
@@ -57,6 +58,10 @@ Deno.test("checked JavaScript BigInt contracts use the portable integer proof", 
   equal(incorrect.diagnostics[0]?.witness?.inputs.value, "7");
   const wrongType = await fixture("checked", "return true;", clauses, "js");
   equal(wrongType.stage, "check");
+  equal(
+    wrongType.diagnostics[0]?.message.includes("/integer.js:4:"),
+    true,
+  );
 });
 
 Deno.test("proves Core integer arithmetic and executes full-width BigInt examples", async () => {
