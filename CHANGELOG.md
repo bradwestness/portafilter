@@ -2,6 +2,9 @@
 
 ## [Unreleased]
 
+- Verify exact JSR releases immediately after publishing and support JSR-only
+  installation checks in GitHub Actions.
+
 ## [0.1.0] - 2026-12-18
 
 - Publish the Deno CLI and API to JSR and verify the public CLI installation

@@ -5,9 +5,13 @@ on:
   workflow_dispatch:
     inputs:
       version:
-        description: Exact version already published to both registries
+        description: Exact version already published to JSR
         required: true
         type: string
+      check_npm:
+        description: Also verify the same version on npm
+        default: false
+        type: boolean
 
 permissions:
   contents: read
@@ -34,4 +38,10 @@ jobs:
       - if: github.event_name == 'workflow_dispatch'
         env:
           PORTAFILTER_RELEASE_VERSION: ${{ inputs.version }}
-        run: deno task package:check --registries "$PORTAFILTER_RELEASE_VERSION"
+          PORTAFILTER_CHECK_NPM: ${{ inputs.check_npm }}
+        run: |
+          if [[ "$PORTAFILTER_CHECK_NPM" == true ]]; then
+            deno task package:check --registries "$PORTAFILTER_RELEASE_VERSION"
+          else
+            deno task package:check --jsr "$PORTAFILTER_RELEASE_VERSION"
+          fi
