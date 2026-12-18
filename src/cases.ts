@@ -1,0 +1,152 @@
+import { modulePaths } from "./workspace.ts";
+import {
+  type CaseCell,
+  type ConcreteCase,
+  type Example,
+  type Scalar,
+  type Signature,
+  type Value,
+  VerificationError,
+} from "./model.ts";
+import { parseError, type SourceLine } from "./spec-blocks.ts";
+import { type Constants, parseValue } from "./spec-syntax.ts";
+
+const TICK = String.fromCharCode(96);
+
+function cell(text: string, line: SourceLine, constants: Constants): CaseCell {
+  const value = text.startsWith(TICK) && text.endsWith(TICK)
+    ? text.slice(1, -1)
+    : text;
+  const file = /^@file\((".*")\)$/.exec(value)?.[1];
+  if (!file) {
+    return { kind: "value", value: parseValue(value, line.line, constants) };
+  }
+  const path = parseValue(file, line.line);
+  if (
+    typeof path !== "string" || !path || path !== path.trim() ||
+    /[:\\]/.test(path) || path.startsWith("/") ||
+    path.split("/").some((segment) => !segment || segment === "..")
+  ) {
+    return parseError(line, "Unsafe spec-local fixture path.");
+  }
+  return { kind: "file", path };
+}
+
+function textBlock(
+  lines: SourceLine[],
+  start: number,
+  source: readonly string[],
+): { value: string; next: number } {
+  const opening = lines[start];
+  const header = opening &&
+    /^(`{3,}|~{3,})(?:text|txt)?$/.exec(opening.text)?.[1];
+  if (!opening || !header) {
+    throw new VerificationError(
+      "parse",
+      "Expected a fenced text case value.",
+      opening?.line,
+    );
+  }
+  const index = lines.findIndex(({ text }, index) =>
+    index > start && text === header
+  );
+  const closing = lines[index];
+  if (!closing) return parseError(opening, "Unclosed case fence.");
+  return {
+    value: source.slice(opening.line, closing.line - 1).join("\n"),
+    next: index,
+  };
+}
+
+export function parseCase(
+  lines: SourceLine[],
+  heading: SourceLine,
+  signature: Signature,
+  constants: Constants,
+  source: readonly string[],
+): ConcreteCase {
+  const values = new Map<string, CaseCell>();
+  for (let index = 0; index < lines.length; index++) {
+    const line = lines[index];
+    if (!line) continue;
+    const [prefix, name, rest, ...extra] = line.text.split(TICK);
+    if (
+      prefix !== "- " || !name || !rest?.startsWith(":") || values.has(name)
+    ) {
+      return parseError(line, "Expected a unique named case value.");
+    }
+    const inline = [rest.slice(1), ...extra].join(TICK).trim();
+    if (inline) values.set(name, cell(inline, line, constants));
+    else {
+      const block = textBlock(lines, index + 1, source);
+      values.set(name, { kind: "value", value: block.value });
+      index = block.next;
+    }
+  }
+  const names = signature.parameters.map(({ name }) => name);
+  const expected = values.get("returns");
+  if (!expected || values.size !== names.length + 1) {
+    return parseError(heading, "Expected case arguments and returns.");
+  }
+  const args = names.map((name) =>
+    values.get(name) ?? parseError(heading, `Case needs ${name}.`)
+  );
+  return { line: heading.line, args, expected };
+}
+
+async function resolve(
+  path: string,
+  input: CaseCell,
+  line: number,
+): Promise<Value> {
+  if (input.kind === "value") return input.value;
+  const { parent } = modulePaths(path);
+  const root = await Deno.realPath(parent || ".");
+  const file = await Deno.realPath(`${parent}${input.path}`);
+  const separator = Deno.build.os === "windows" ? "\\" : "/";
+  const prefix = root.endsWith(separator) ? root : root + separator;
+  if (!file.startsWith(prefix) || !(await Deno.stat(file)).isFile) {
+    throw new VerificationError(
+      "scenario",
+      "Fixture must resolve to a file within the spec directory.",
+      line,
+    );
+  }
+  try {
+    return new TextDecoder("utf-8", { fatal: true }).decode(
+      await Deno.readFile(file),
+    );
+  } catch {
+    throw new VerificationError(
+      "scenario",
+      "Expected a readable UTF-8 text fixture.",
+      line,
+    );
+  }
+}
+
+export function resolveCases(
+  path: string,
+  cases: ConcreteCase[],
+): Promise<Example[]> {
+  return Promise.all(cases.map(async (example) => {
+    const args = await Promise.all(
+      example.args.map(async (value): Promise<Scalar> => {
+        const input = await resolve(path, value, example.line);
+        if (typeof input === "object") {
+          throw new VerificationError(
+            "check",
+            "Case arguments must be scalars.",
+            example.line,
+          );
+        }
+        return input;
+      }),
+    );
+    return {
+      line: example.line,
+      args,
+      expected: await resolve(path, example.expected, example.line),
+    };
+  }));
+}

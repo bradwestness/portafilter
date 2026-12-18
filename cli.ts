@@ -1,18 +1,72 @@
-import { verify } from "./mod.ts";
+import { type VerificationReport, verify } from "./mod.ts";
+import { checkCore, type CheckReport } from "./src/core/check.ts";
 
-const usage = "Usage: portafilter verify [--json] [FILE_OR_DIRECTORY ...]";
+const usage =
+  "Usage: portafilter <check|verify> [--json] [FILE_OR_DIRECTORY ...]";
+
+function location(file: string, line: number | undefined): string {
+  return line === undefined ? file : `${file}:${line}`;
+}
+
+function printCheck(report: CheckReport, json: boolean): void {
+  if (json) console.log(JSON.stringify(report, null, 2));
+  else if (report.passed) {
+    console.log(`Checked ${report.files_checked} Core spec(s).`);
+  } else {
+    for (const diagnostic of report.diagnostics) {
+      console.error(
+        `${
+          location(diagnostic.spec, diagnostic.line)
+        } [parse] ${diagnostic.message}`,
+      );
+    }
+  }
+}
+
+function printVerification(report: VerificationReport, json: boolean): void {
+  if (json) {
+    console.log(JSON.stringify(report, null, 2));
+    return;
+  }
+  if (report.passed) {
+    const {
+      specs_checked,
+      proofs_proved,
+      examples_checked,
+      state_machines_verified,
+    } = report.summary;
+    const stats = [
+      `${proofs_proved} contract(s)`,
+      `${examples_checked} example(s)`,
+    ];
+    if (state_machines_verified) {
+      stats.push(`${state_machines_verified} state machine(s)`);
+    }
+    if (report.extensions.scenarios_checked) {
+      stats.push(`${report.extensions.scenarios_checked} scenario(s)`);
+    }
+    console.log(`Verified ${specs_checked} spec(s) with ${stats.join(", ")}.`);
+    return;
+  }
+  for (const diagnostic of report.diagnostics) {
+    const file = diagnostic.file ?? diagnostic.spec ?? "portafilter";
+    console.error(
+      `${
+        location(file, diagnostic.line)
+      } [${diagnostic.stage}] ${diagnostic.message}`,
+    );
+    if (diagnostic.witness) console.error(JSON.stringify(diagnostic.witness));
+  }
+}
 
 async function main(args: string[]): Promise<number> {
   const [command, ...options] = args;
-  if (
-    command === undefined || command === "--help" ||
-    (command === "verify" && options.includes("--help"))
-  ) {
+  if (!command || [command, ...options].includes("--help")) {
     console.log(usage);
     return 0;
   }
   if (
-    command !== "verify" ||
+    (command !== "verify" && command !== "check") ||
     options.some((option) => option.startsWith("-") && option !== "--json")
   ) {
     console.error(usage);
@@ -20,24 +74,15 @@ async function main(args: string[]): Promise<number> {
   }
 
   const paths = options.filter((option) => option !== "--json");
-  const report = await verify(paths.length ? paths : ["."]);
-  if (options.includes("--json")) {
-    console.log(JSON.stringify(report, null, 2));
-  } else if (report.passed) {
-    const { specs_checked, proofs_proved, examples_checked } = report.summary;
-    console.log(
-      `Verified ${specs_checked} spec(s), ${proofs_proved} contract(s), and ${examples_checked} example(s).`,
-    );
-  } else {
-    for (const diagnostic of report.diagnostics) {
-      const file = diagnostic.file ?? diagnostic.spec ?? "portafilter";
-      const location = diagnostic.line === undefined
-        ? file
-        : `${file}:${diagnostic.line}`;
-      console.error(`${location} [${diagnostic.stage}] ${diagnostic.message}`);
-      if (diagnostic.witness) console.error(JSON.stringify(diagnostic.witness));
-    }
+  if (!paths.length) paths.push(".");
+  const json = options.includes("--json");
+  if (command === "check") {
+    const report = await checkCore(paths);
+    printCheck(report, json);
+    return report.passed ? 0 : 1;
   }
+  const report = await verify(paths);
+  printVerification(report, json);
   return report.passed ? 0 : 1;
 }
 

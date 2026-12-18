@@ -1,0 +1,34 @@
+{
+  "schema_version": "verifiedmark-report/0.2",
+  "profile": "verifiedmark-wasm/0.2",
+  "tool": {
+    "name": "terrane",
+    "version": "0.1.0"
+  },
+  "passed": false,
+  "stage": "proof",
+  "message": "Z3 found a counterexample violating postcondition on clamp.",
+  "diagnostics": [
+    {
+      "stage": "proof",
+      "severity": "error",
+      "spec": "std/math/clamp.trn.v.md",
+      "target": "clamp",
+      "line": 14,
+      "message": "Postcondition 'result >= lo' falsified.",
+      "witness": {
+        "kind": "smt",
+        "inputs": {
+          "x": -5,
+          "lo": 0,
+          "hi": 10
+        },
+        "actual": -5
+      }
+    }
+  ],
+  "extensions": {
+    "wasm_bytes": 412,
+    "fuel_used": 95
+  }
+}

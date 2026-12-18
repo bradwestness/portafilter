@@ -1,0 +1,9 @@
+{
+  "schema_version": "verifiedmark-report/0.2",
+  "passed": true,
+  "stage": "ok",
+  "digests": {
+    "pricing.rs.v.md": "md5:not-a-valid-digest"
+  },
+  "diagnostics": []
+}

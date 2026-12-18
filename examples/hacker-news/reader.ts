@@ -97,6 +97,7 @@ function displayStatus(
   node: HTMLElement,
   state: FeedState,
   mode: Feed["mode"],
+  fetchedAt: number | undefined,
 ): void {
   if (state.phase === "loading") {
     updateStatus(
@@ -118,7 +119,15 @@ function displayStatus(
   const count = state.stories.length
     ? quantity(state.stories.length, "story", "stories")
     : "No stories";
-  updateStatus(node, mode === "sample" ? `${count} · Sample data` : count);
+  const updated = fetchedAt === undefined
+    ? ""
+    : ` · Updated ${
+      new Intl.DateTimeFormat("en", { timeStyle: "short" }).format(fetchedAt)
+    }`;
+  updateStatus(
+    node,
+    mode === "sample" ? `${count} · Sample data` : count + updated,
+  );
 }
 
 function showFeed(): void {
@@ -128,11 +137,12 @@ function showFeed(): void {
   let state = initialFeed;
   let sequence = 0;
   let mode: Feed["mode"] = "live";
+  let fetchedAt: number | undefined;
 
   async function refresh(): Promise<void> {
     const request = ++sequence;
     state = reduceFeed(state, { type: "refresh", request });
-    displayStatus(status, state, mode);
+    displayStatus(status, state, mode, fetchedAt);
     try {
       const result = await get<Feed>("/api/stories");
       const next = reduceFeed(state, {
@@ -142,6 +152,7 @@ function showFeed(): void {
       });
       if (next === state) return;
       mode = result.mode;
+      fetchedAt = result.fetchedAt;
       state = next;
       list.replaceChildren(...state.stories.map(row));
     } catch {
@@ -149,7 +160,7 @@ function showFeed(): void {
       if (next === state) return;
       state = next;
     }
-    displayStatus(status, state, mode);
+    displayStatus(status, state, mode, fetchedAt);
   }
 
   required("refresh").addEventListener("click", () => void refresh());

@@ -1,5 +1,6 @@
 import { fetchWithRetry } from "../retry/request.ts";
 import { itemResponse } from "./item-response.ts";
+import { type Clock, type Observation, readResponse } from "./read-response.ts";
 import {
   type Comment,
   itemIds,
@@ -16,9 +17,9 @@ type ItemReader<T> = (input: unknown) => T | undefined;
 
 export class UpstreamError extends Error {}
 
-async function readJson(response: Response): Promise<unknown> {
+function readJson(response: Observation): unknown {
   try {
-    return await response.json() as unknown;
+    return JSON.parse(response.body) as unknown;
   } catch (error) {
     throw new UpstreamError("Hacker News returned invalid JSON.", {
       cause: error,
@@ -26,12 +27,21 @@ async function readJson(response: Response): Promise<unknown> {
   }
 }
 
-export function createHackerNews(request: typeof fetch = fetch) {
-  async function get(path: string): Promise<Response> {
+export function createHackerNews(
+  request: typeof fetch = fetch,
+  now: Clock = Date.now,
+) {
+  async function get(path: string): Promise<Observation> {
     try {
-      return await fetchWithRetry(new URL(path, api), {
-        fetch: (url) => request(url, { signal: AbortSignal.timeout(5000) }),
-      });
+      return await readResponse(
+        new URL(path, api).href,
+        (url) =>
+          fetchWithRetry(new URL(url), {
+            fetch: (target) =>
+              request(target, { signal: AbortSignal.timeout(5000) }),
+          }),
+        now,
+      );
     } catch (error) {
       throw new UpstreamError("Hacker News could not be reached.", {
         cause: error,
@@ -43,13 +53,12 @@ export function createHackerNews(request: typeof fetch = fetch) {
     const response = await get(`item/${id}.json`);
     const action = itemResponse(response.status);
     if (action === "decode") {
-      const value = await readJson(response);
+      const value = readJson(response);
       return typeof value === "object" && value !== null && "id" in value &&
           value.id === id
         ? value
         : null;
     }
-    await response.body?.cancel();
     if (action === "missing") return null;
     throw new UpstreamError("Hacker News did not return the item.");
   }
@@ -69,17 +78,22 @@ export function createHackerNews(request: typeof fetch = fetch) {
   }
 
   return {
-    async topStories(): Promise<Story[]> {
+    async topStories(): Promise<{ stories: Story[]; fetchedAt: number }> {
       const response = await get("topstories.json");
       if (response.status !== 200) {
-        await response.body?.cancel();
         throw new UpstreamError("Hacker News did not return the feed.");
       }
-      const payload = await readJson(response);
+      const payload = readJson(response);
       if (!Array.isArray(payload)) {
         throw new UpstreamError("Hacker News returned an invalid feed.");
       }
-      return await items(itemIds(payload), (input) => readStory(input)?.story);
+      return {
+        stories: await items(
+          itemIds(payload),
+          (input) => readStory(input)?.story,
+        ),
+        fetchedAt: response.readAt,
+      };
     },
 
     async story(id: number): Promise<StoryDetail | undefined> {

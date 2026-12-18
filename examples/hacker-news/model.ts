@@ -23,6 +23,7 @@ export interface StoryDetail {
 
 export interface Feed {
   stories: Story[];
+  fetchedAt: number;
   mode: "sample" | "live";
 }
 

@@ -1,0 +1,47 @@
+{
+  "schema_version": "verifiedmark-report/0.2",
+  "profile": "verifiedmark-core/0.2",
+  "tool": { "name": "verifiedmark", "version": "0.2.0" },
+  "passed": true,
+  "stage": "ok",
+  "message": "Federated workspace verification passed across 2 profiles.",
+  "summary": {
+    "specs_checked": 6,
+    "proofs_proved": 12,
+    "branch_coverage": { "count": 20, "total": 20 },
+    "mutation_completeness": { "count": 15, "total": 16 }
+  },
+  "diagnostics": [
+    {
+      "stage": "mutation",
+      "severity": "warning",
+      "spec": "Orders/Pricing.cs.v.md",
+      "file": "Orders/Pricing.g.cs",
+      "target": "ApplyDiscount",
+      "line": 14,
+      "column": 9,
+      "end_line": 14,
+      "end_column": 28,
+      "message": "1 surviving mutant below failure threshold."
+    }
+  ],
+  "digests": {
+    "Orders/Pricing.cs.v.md": "sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+  },
+  "reports": [
+    {
+      "schema_version": "verifiedmark-report/0.2",
+      "profile": "verifiedmark-dotnet/0.2",
+      "passed": true,
+      "stage": "ok",
+      "diagnostics": []
+    },
+    {
+      "schema_version": "verifiedmark-report/0.2",
+      "profile": "verifiedmark-rust/0.2",
+      "passed": true,
+      "stage": "ok",
+      "diagnostics": []
+    }
+  ]
+}

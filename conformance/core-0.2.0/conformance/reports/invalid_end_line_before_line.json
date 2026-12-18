@@ -1,0 +1,15 @@
+{
+  "schema_version": "verifiedmark-report/0.2",
+  "passed": false,
+  "stage": "coverage",
+  "diagnostics": [
+    {
+      "stage": "coverage",
+      "severity": "error",
+      "file": "src/pricing.rs",
+      "line": 20,
+      "end_line": 12,
+      "message": "Uncovered branch with invalid span."
+    }
+  ]
+}

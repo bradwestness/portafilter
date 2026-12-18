@@ -1,0 +1,11 @@
+{
+  "schema_version": "verifiedmark-report/0.2",
+  "passed": false,
+  "stage": "unknown_stage",
+  "diagnostics": [
+    {
+      "stage": "unknown_stage",
+      "message": "Unrecognized stage name."
+    }
+  ]
+}

@@ -81,7 +81,7 @@ Deno.test("feed responses keep valid stories when some upstream items are missin
     if (!response) throw new Error(`Unexpected fixture request: ${path}`);
     return Promise.resolve(response);
   });
-  equal((await upstream.topStories()).map(({ id }) => id), [10]);
+  equal((await upstream.topStories()).stories.map(({ id }) => id), [10]);
 });
 
 Deno.test("a persistent upstream 503 produces a gateway error after a single retry", async () => {

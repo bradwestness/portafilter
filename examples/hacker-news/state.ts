@@ -1,9 +1,10 @@
+import { feedPhase, type Phase } from "./feed-phase.ts";
 import type { Story } from "./model.ts";
 
 export interface FeedState {
   stories: Story[];
   request: number;
-  phase: "idle" | "loading" | "ready" | "error";
+  phase: Phase;
 }
 
 export type FeedEvent =
@@ -18,16 +19,12 @@ export const initialFeed: FeedState = {
 };
 
 export function reduceFeed(state: FeedState, event: FeedEvent): FeedState {
-  if (event.type === "refresh") {
-    return event.request > state.request
-      ? { ...state, request: event.request, phase: "loading" }
-      : state;
-  }
-  if (event.request !== state.request || state.phase !== "loading") {
-    return state;
-  }
+  if (event.type === "refresh" && event.request <= state.request) return state;
+  if (event.type !== "refresh" && event.request !== state.request) return state;
+  const phase = feedPhase(state.phase, event.type);
+  if (phase === "rejected") return state;
   if (event.type === "loaded") {
-    return { ...state, stories: event.stories, phase: "ready" };
+    return { ...state, stories: event.stories, phase };
   }
-  return { ...state, phase: "error" };
+  return { ...state, request: event.request, phase };
 }

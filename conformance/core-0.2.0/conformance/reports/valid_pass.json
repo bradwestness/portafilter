@@ -1,0 +1,19 @@
+{
+  "schema_version": "verifiedmark-report/0.2",
+  "profile": "verifiedmark-dotnet/0.2",
+  "tool": {
+    "name": "floorplan",
+    "version": "0.1.0"
+  },
+  "passed": true,
+  "stage": "ok",
+  "message": "Verified 5 spec(s): 47 Z3 proof(s) proved, 63 example row(s) passed, 1 state machine(s) verified.",
+  "summary": {
+    "specs_checked": 5,
+    "proofs_proved": 47,
+    "proofs_cached": 42,
+    "examples_checked": 63,
+    "state_machines_verified": 1
+  },
+  "diagnostics": []
+}

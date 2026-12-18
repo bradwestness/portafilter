@@ -2,6 +2,7 @@ const assets = [
   ["reader.js", "./.build/reader.js", "text/javascript; charset=utf-8"],
   // Deno preserves the TypeScript import specifier. Serve its compiled JS at that URL.
   ["state.ts", "./.build/state.js", "text/javascript; charset=utf-8"],
+  ["feed-phase.ts", "./.build/feed-phase.js", "text/javascript; charset=utf-8"],
   ["reader.css", "./public/reader.css", "text/css; charset=utf-8"],
 ] as const;
 

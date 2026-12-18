@@ -1,0 +1,242 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://verifiedmark.westness.cc/schemas/verify-report.v0.2.schema.json",
+  "title": "VerifiedMark Verification Report (v0.2)",
+  "description": "Canonical machine-readable verification report, diagnostic (with optional LSP spans), completeness telemetry, federated workspace reports, and counterexample witness schema for VerifiedMark Core v0.2 CLI (--json) and MCP verification oracles.",
+  "type": "object",
+  "required": [
+    "schema_version",
+    "passed",
+    "diagnostics"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "schema_version": {
+      "type": "string",
+      "const": "verifiedmark-report/0.2",
+      "description": "Fixed report schema version identifier."
+    },
+    "profile": {
+      "type": "string",
+      "pattern": "^verifiedmark-[a-z0-9-]+/[0-9]+\\.[0-9]+$",
+      "description": "Canonical VerifiedMark Profile identifier used during verification (e.g. 'verifiedmark-dotnet/0.2', 'verifiedmark-rust/0.2', 'verifiedmark-wasm/0.2')."
+    },
+    "tool": {
+      "type": "object",
+      "description": "Implementing verifier identity.",
+      "required": ["name", "version"],
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "type": "string",
+          "minLength": 1
+        },
+        "version": {
+          "type": "string",
+          "minLength": 1
+        }
+      }
+    },
+    "passed": {
+      "type": "boolean",
+      "description": "True if and only if all verification gates succeeded with zero error-severity diagnostics."
+    },
+    "stage": {
+      "$ref": "#/$defs/reportStage",
+      "description": "Top-level summary stage: 'ok' when passed is true, or the primary failing pipeline stage when passed is false."
+    },
+    "message": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Concise human- and agent-actionable summary of the verification outcome."
+    },
+    "summary": {
+      "$ref": "#/$defs/summary"
+    },
+    "diagnostics": {
+      "type": "array",
+      "description": "Ordered list of deterministic verification diagnostics emitted across pipeline stages.",
+      "items": {
+        "$ref": "#/$defs/diagnostic"
+      }
+    },
+    "reports": {
+      "type": "array",
+      "description": "Optional child per-profile verification reports when aggregating a federated multi-language workspace.",
+      "items": {
+        "$ref": "#"
+      }
+    },
+    "digests": {
+      "type": "object",
+      "description": "Optional map of relative specification paths to prefixed lowercase hex content digests ('sha256:<64 hex>' or 'blake3:<64 hex>') for cross-profile ## Imports attestation.",
+      "additionalProperties": {
+        "type": "string",
+        "pattern": "^(sha256|blake3):[0-9a-f]{64}$"
+      }
+    },
+    "extensions": {
+      "type": "object",
+      "description": "Open extension bag for profile- or tool-specific telemetry (e.g. Wasm byte size, fuel counts, arena usage, proof cache paths).",
+      "additionalProperties": true
+    }
+  },
+  "allOf": [
+    {
+      "if": {
+        "properties": { "passed": { "const": false } },
+        "required": ["passed"]
+      },
+      "then": {
+        "properties": {
+          "diagnostics": {
+            "minItems": 1
+          }
+        }
+      }
+    }
+  ],
+  "$defs": {
+    "stage": {
+      "type": "string",
+      "enum": [
+        "parse",
+        "dependencies",
+        "check",
+        "capabilities",
+        "export",
+        "proof",
+        "budget",
+        "scenario",
+        "simulate",
+        "coverage",
+        "mutation",
+        "tool"
+      ],
+      "description": "Normative VerifiedMark Core v0.2 pipeline stage ('coverage' and 'mutation' report opt-in completeness checks; 'tool' is reserved for environment/solver setup errors such as a missing Z3 binary)."
+    },
+    "reportStage": {
+      "oneOf": [
+        { "const": "ok" },
+        { "$ref": "#/$defs/stage" }
+      ]
+    },
+    "completenessMetric": {
+      "type": "object",
+      "description": "Aggregate deterministic completeness ratio (count <= total; e.g., covered branches or killed mutants).",
+      "required": ["count", "total"],
+      "additionalProperties": false,
+      "properties": {
+        "count": { "type": "integer", "minimum": 0 },
+        "total": { "type": "integer", "minimum": 0 }
+      }
+    },
+    "summary": {
+      "type": "object",
+      "description": "Aggregate deterministic verification counts and optional completeness telemetry.",
+      "additionalProperties": false,
+      "properties": {
+        "specs_checked": { "type": "integer", "minimum": 0 },
+        "proofs_proved": { "type": "integer", "minimum": 0 },
+        "proofs_cached": { "type": "integer", "minimum": 0 },
+        "examples_checked": { "type": "integer", "minimum": 0 },
+        "state_machines_verified": { "type": "integer", "minimum": 0 },
+        "fuzz_runs": { "type": "integer", "minimum": 0 },
+        "simulations_run": { "type": "integer", "minimum": 0 },
+        "branch_coverage": { "$ref": "#/$defs/completenessMetric" },
+        "mutation_completeness": { "$ref": "#/$defs/completenessMetric" }
+      }
+    },
+    "diagnostic": {
+      "type": "object",
+      "required": ["stage", "message"],
+      "additionalProperties": false,
+      "properties": {
+        "stage": {
+          "$ref": "#/$defs/stage"
+        },
+        "severity": {
+          "type": "string",
+          "enum": ["error", "warning"],
+          "default": "error"
+        },
+        "code": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Optional profile- or tool-specific diagnostic identifier (e.g. 'FP0002')."
+        },
+        "spec": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Relative path or logical name of the VerifiedMark specification file."
+        },
+        "file": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Optional relative path to the file where the diagnostic occurred when distinct from 'spec' (for example, an implementation or endpoint file)."
+        },
+        "target": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Function, type, state machine, or scenario identifier that failed verification."
+        },
+        "line": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "Optional 1-based starting line number."
+        },
+        "column": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "Optional 1-based starting column (UTF-16 code units for LSP compatibility)."
+        },
+        "end_line": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "Optional 1-based inclusive ending line number."
+        },
+        "end_column": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "Optional 1-based exclusive ending column (UTF-16 code units)."
+        },
+        "message": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Human- and agent-actionable failure explanation."
+        },
+        "witness": {
+          "$ref": "#/$defs/witness"
+        }
+      }
+    },
+    "witness": {
+      "type": "object",
+      "description": "Concrete falsifying counterexample or deterministic replay witness produced by SMT solving, fuzzing, chaos simulation, coverage, or mutation checks.",
+      "additionalProperties": true,
+      "properties": {
+        "kind": {
+          "type": "string",
+          "enum": ["smt", "example", "fuzz", "fsm", "scenario", "simulate", "coverage", "mutation"],
+          "description": "Verification mechanism that produced this witness."
+        },
+        "seed": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Deterministic replay seed for fuzzing, sequence, or chaos simulation failures."
+        },
+        "inputs": {
+          "type": "object",
+          "description": "Map of parameter/variable names to concrete decoded values (for example, signed integers or decoded enum member names).",
+          "additionalProperties": true
+        },
+        "expected": {
+          "description": "Expected output or postcondition value when applicable."
+        },
+        "actual": {
+          "description": "Observed output or counterexample result value when applicable."
+        }
+      }
+    }
+  }
+}

@@ -1,14 +1,19 @@
 import { evaluate } from "./condition.ts";
+import { bind } from "./domain.ts";
 import {
   type Diagnostic,
+  type Example,
   type Spec,
   type Value,
   VerificationError,
 } from "./model.ts";
 import { run } from "./process.ts";
 
-function equals(actual: Value, expected: Value): boolean {
-  if (typeof actual !== "object" || typeof expected !== "object") {
+export function equals(actual: Value, expected: Value): boolean {
+  if (
+    actual === null || expected === null || typeof actual !== "object" ||
+    typeof expected !== "object"
+  ) {
     return actual === expected;
   }
   const entries = Object.entries(expected);
@@ -18,45 +23,74 @@ function equals(actual: Value, expected: Value): boolean {
     );
 }
 
-/** Type-check and run the implementation snapshot in a fresh Deno process with no host grants. */
-export async function runExamples(temp: string, spec: Spec): Promise<Value[]> {
-  const runner = `${temp}/examples.ts`;
-  const inputs = spec.examples.map(({ input }) => input);
-  await Deno.writeTextFile(
-    runner,
-    [
-      `import { ${spec.signature.name} as runCase } from "./implementation.ts";`,
-      `console.log(JSON.stringify(${
-        JSON.stringify(inputs)
-      }.map((value: number) => runCase(value))));`,
-    ].join("\n"),
-  );
-  const output = await run("deno", [
-    "run",
-    "--check",
-    "--no-config",
-    "--no-npm",
-    "--no-remote",
-    "--no-prompt",
-    runner,
-  ]);
-  if (!output.success) {
-    const error = output.stderr.replaceAll(temp, ".").trim();
+const flags = ["--no-config", "--no-npm", "--no-remote"];
+
+export async function prepareRunner(
+  temp: string,
+  name: string,
+  source: string,
+): Promise<string> {
+  const runner = `${temp}/${name}.ts`;
+  await Deno.writeTextFile(runner, source);
+  const checked = await run("deno", ["check", ...flags, runner]);
+  if (!checked.success) {
     throw new VerificationError(
       "check",
-      error || "Deno could not check the implementation.",
+      checked.stderr.replaceAll(temp, ".").trim() ||
+        "Deno could not type-check the snapshot.",
     );
   }
-  return JSON.parse(output.stdout) as Value[];
+  return runner;
+}
+
+export async function executeRunner<T>(
+  temp: string,
+  runner: string,
+): Promise<T> {
+  const output = await run("deno", ["run", ...flags, "--no-prompt", runner]);
+  if (!output.success) {
+    throw new VerificationError(
+      "scenario",
+      output.stderr.replaceAll(temp, ".").trim() ||
+        "Deno could not run the snapshot.",
+    );
+  }
+  try {
+    return JSON.parse(output.stdout) as T;
+  } catch {
+    throw new VerificationError(
+      "scenario",
+      "The snapshot did not return a JSON result.",
+    );
+  }
+}
+
+export function exampleRunner(
+  name: string,
+  module: string,
+  examples: Pick<Example, "args">[],
+): string {
+  const cases = examples.map(({ args }) =>
+    `runCase(${args.map((value) => JSON.stringify(value)).join(", ")})`
+  );
+  return [
+    `import { ${name} as runCase } from ${
+      JSON.stringify(`./modules/${module}`)
+    };`,
+    `console.log(JSON.stringify([${cases.join(", ")}]));`,
+  ].join("\n");
 }
 
 export function checkExamples(
   spec: Spec,
+  examples: Example[],
   results: Value[],
+  kind: "example" | "fsm",
 ): { checked: number; failure?: Diagnostic } {
-  for (const [index, example] of spec.examples.entries()) {
+  for (const [index, example] of examples.entries()) {
     const actual = results[index];
-    if (!spec.given.every((condition) => evaluate(condition, example.input))) {
+    const inputs = bind(spec.signature, example.args);
+    if (!spec.given.every((condition) => evaluate(condition, inputs))) {
       return {
         checked: index,
         failure: {
@@ -74,16 +108,13 @@ export function checkExamples(
           stage: "scenario",
           severity: "error",
           line: example.line,
-          message: "Example return value does not match.",
-          witness: actual === undefined ? undefined : {
-            kind: "example",
-            inputs: { [spec.signature.parameter]: example.input },
-            actual,
-            expected: example.expected,
-          },
+          message: kind === "fsm"
+            ? "State machine transition does not match."
+            : "Example return value does not match.",
+          witness: { kind, inputs, actual, expected: example.expected },
         },
       };
     }
   }
-  return { checked: spec.examples.length };
+  return { checked: examples.length };
 }

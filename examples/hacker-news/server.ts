@@ -32,7 +32,7 @@ async function apiResponse(
   { upstream, mode }: ReaderOptions,
 ): Promise<Response> {
   if (path === "/api/stories") {
-    return json({ mode, stories: await upstream.topStories() } satisfies Feed);
+    return json({ mode, ...await upstream.topStories() } satisfies Feed);
   }
   const id = numericPath(path, "/api/stories/");
   if (id === undefined) return json({ error: "Route not found." }, 404);
@@ -75,7 +75,10 @@ export function createReader(
 
 if (import.meta.main) {
   const live = Deno.args.includes("--live");
-  const upstream = live ? createHackerNews() : createHackerNews(fixtureFetch());
+  const upstream = live ? createHackerNews() : createHackerNews(
+    fixtureFetch(),
+    () => Date.parse("2026-12-16T12:00:00Z"),
+  );
   Deno.serve(
     { hostname: "127.0.0.1", port: 8000 },
     createReader({ upstream, mode: live ? "live" : "sample" }),

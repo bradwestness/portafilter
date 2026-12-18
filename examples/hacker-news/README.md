@@ -19,18 +19,21 @@ to request the live Hacker News feed. Both commands build the browser module wit
 ## Follow a refresh
 
 1. The browser keeps the current stories visible while a refresh is in progress.
-   The [feed reducer](state.ts) associates each completion with its request so a slower,
-   earlier refresh cannot overwrite the new state.
+   The [phase diagram](feed-phase.ts.v.md) checks all state and event pairs. The
+   [request coordinator](state.ts) associates each completion with its request
+   so a slower refresh cannot overwrite newer state.
 2. The server requests story IDs and their items from Hacker News. It uses the shared
    [retry contract](../retry/retry.ts.v.md) for a single retry and the
    [item response contract](item-response.ts.v.md) to distinguish a JSON response, a
-   missing item, and an upstream error.
+   missing item, and an upstream error. The
+   [HTTP adapter scenario](read-response.ts.v.md) reads two queued responses and
+   advances an injected clock between them.
 3. The [JSON boundary](model.ts) reads the response as `unknown`. Missing, dead,
    deleted, or malformed items can be omitted from a feed. Links are limited to HTTP(S),
    and story and comment text are rendered as text.
 4. The [reader tests](reader.test.ts) exercise the retry, out-of-order refreshes, and
-   malformed responses without network access. Portafilter proves the two pure
-   HTTP decision modules. The reducer and effectful behavior use native Deno tests.
+   malformed responses without network access. Portafilter proves the pure
+   decisions, checks the closed phase diagram, and executes the declared scenario.
 
 ```sh
 deno task verify examples/retry examples/hacker-news

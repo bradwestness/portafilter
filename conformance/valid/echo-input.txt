@@ -1,0 +1,3 @@
+Welcome to Portafilter.
+
+The example preserves the blank line.
