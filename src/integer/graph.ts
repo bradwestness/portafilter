@@ -209,10 +209,7 @@ export async function loadIntegerGraph(
       );
     }
     await Deno.mkdir(`${temp}/modules/${folder}`);
-    const original = await Deno.readTextFile(artifact);
-    const source = basename.endsWith(".js")
-      ? "// @ts-check\n" + original
-      : original;
+    const source = await Deno.readTextFile(artifact);
     await Deno.writeTextFile(snapshot, source);
     const compiled = await loadIntegerImplementation(temp, snapshot);
     const linked = await linkImports(

@@ -1,3 +1,4 @@
+#!/usr/bin/env -S deno run
 /**
  * @param {number} code
  * @param {boolean} enabled

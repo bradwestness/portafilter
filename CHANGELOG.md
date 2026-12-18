@@ -2,6 +2,11 @@
 
 ## [Unreleased]
 
+## [0.1.2] - 2026-12-18
+
+- Check JavaScript snapshots with Deno's `checkJs` option so shebangs stay
+  valid and type errors identify the original source lines.
+
 ## [0.1.1] - 2026-12-18
 
 - Verify portable BigInt contracts in checked JavaScript using typed JSDoc
