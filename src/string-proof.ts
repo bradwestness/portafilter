@@ -83,7 +83,7 @@ function stringLength(
   }
 }
 
-export function stringPredicate(symbol: string, test: StringTest): string {
+function stringPredicate(symbol: string, test: StringTest): string {
   let pattern: string;
   switch (test.kind) {
     case "length":
@@ -119,4 +119,40 @@ export function stringPredicate(symbol: string, test: StringTest): string {
       break;
   }
   return `(str.in_re ${symbol} ${pattern})`;
+}
+
+export class StringPredicates {
+  readonly #bindings = new Map<
+    string,
+    { name: string; kind: StringTest["kind"] }
+  >();
+
+  constructor(private readonly symbol: string) {}
+
+  bind(test: StringTest): string {
+    const expression = stringPredicate(this.symbol, test);
+    const existing = this.#bindings.get(expression);
+    if (existing) return existing.name;
+    const name = `${this.symbol}_text${this.#bindings.size}`;
+    this.#bindings.set(expression, { name, kind: test.kind });
+    return name;
+  }
+
+  constraints(): string[] {
+    const bindings = [...this.#bindings];
+    const constraints = bindings.flatMap(([expression, { name }]) => [
+      `(declare-const ${name} Bool)`,
+      `(assert (= ${name} ${expression}))`,
+    ]);
+    const printable = bindings.find(([, { kind }]) => kind === "printable");
+    const control = bindings.find(([, { kind }]) => kind === "control");
+    if (printable && control) {
+      // The printable ASCII range excludes every control code unit. Record
+      // this implication so Z3 can use it without intersecting regexes.
+      constraints.push(
+        `(assert (=> ${control[1].name} (not ${printable[1].name})))`,
+      );
+    }
+    return constraints;
+  }
 }

@@ -28,12 +28,12 @@ import {
   decodeString,
   smtString,
   stringDomain,
-  stringPredicate,
+  StringPredicates,
 } from "./string-proof.ts";
 import { solverVerdict } from "./solver-verdict.ts";
 
 type Partition =
-  | { symbol: string; kind: "string" }
+  | { symbol: string; kind: "string"; predicates: StringPredicates }
   | { symbol: string; kind: "finite"; values: Scalar[] };
 
 interface Query {
@@ -120,7 +120,7 @@ function partition(unit: Unit, model: ProjectedFunction): Partitions {
     const symbol = `p${index}`;
     const input = domain(type, unit.module.aliases);
     const partition: Partition = strings && input === "string"
-      ? { symbol, kind: "string" }
+      ? { symbol, kind: "string", predicates: new StringPredicates(symbol) }
       : {
         symbol,
         kind: "finite",
@@ -215,7 +215,7 @@ function encodeString(
   }
   const input = partitions.get(name);
   if (!input) throw new VerificationError("proof", `Unknown input ${name}.`);
-  if (input.kind === "string") return stringPredicate(input.symbol, test);
+  if (input.kind === "string") return input.predicates.bind(test);
   if (input.values.some((value) => typeof value !== "string")) {
     throw new VerificationError("proof", "String predicate requires text.");
   }
@@ -271,21 +271,9 @@ function goal(
   model: ProjectedFunction,
   partitions: Partitions,
 ): { header: string[]; checks: Query[] } {
-  const header = [
-    [...partitions.values()].some(({ kind }) => kind === "string")
-      ? "(set-logic ALL)"
-      : "(set-logic QF_LIA)",
-    "(set-option :timeout 3000)",
-    ...[...partitions.values()].flatMap((input) =>
-      input.kind === "string" ? stringDomain(input.symbol) : [
-        `(declare-const ${input.symbol} Int)`,
-        `(assert (and (<= 0 ${input.symbol}) (< ${input.symbol} ${input.values.length})))`,
-      ]
-    ),
-    ...unit.spec.given.map((condition) =>
-      `(assert ${encode(condition, partitions)})`
-    ),
-  ];
+  const given = unit.spec.given.map((condition) =>
+    `(assert ${encode(condition, partitions)})`
+  );
   const obligations = model.obligations.map(({ when, must, name }) => ({
     test: `(and ${encode(when, partitions)} (not ${encode(must, partitions)}))`,
     message:
@@ -300,6 +288,21 @@ function goal(
     line,
     message: "Z3 found an input that violates the contract.",
   }));
+  const header = [
+    [...partitions.values()].some(({ kind }) => kind === "string")
+      ? "(set-logic ALL)"
+      : "(set-logic QF_LIA)",
+    "(set-option :timeout 3000)",
+    ...[...partitions.values()].flatMap((input) =>
+      input.kind === "string"
+        ? [...stringDomain(input.symbol), ...input.predicates.constraints()]
+        : [
+          `(declare-const ${input.symbol} Int)`,
+          `(assert (and (<= 0 ${input.symbol}) (< ${input.symbol} ${input.values.length})))`,
+        ]
+    ),
+    ...given,
+  ];
   return { header, checks: [...obligations, ...contracts] };
 }
 

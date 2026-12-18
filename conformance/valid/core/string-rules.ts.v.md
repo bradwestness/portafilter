@@ -14,8 +14,10 @@
 | value    | returns |
 | -------- | ------- |
 | "abc"    | true    |
+| " "      | true    |
 | ""       | false   |
 | "a\n"    | false   |
+| "\u007F" | false   |
 | "☕"     | false   |
 | "\uD800" | false   |
 
