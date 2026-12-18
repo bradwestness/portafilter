@@ -122,6 +122,8 @@ async function jsrSmoke(version: string): Promise<void> {
     "install",
     "--global",
     "--no-config",
+    // Release smoke tests intentionally install the exact version just published.
+    "--minimum-dependency-age=0",
     "--root",
     `${temp}/jsr`,
     "--name",
