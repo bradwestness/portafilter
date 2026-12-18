@@ -1,5 +1,6 @@
 import {
   importBindings,
+  jsSignature,
   localFunctionExports,
   namedFunction,
   type StaticFunction,
@@ -203,45 +204,9 @@ function typeName(node: Deno.lint.TypeNode | undefined): string | undefined {
   }
 }
 
-const primitive = /^(?:string|number|boolean)$/;
-const docParam = /@param\s+\{(string|number|boolean)\}\s+([A-Za-z_$][\w$]*)/g;
-
-function jsSignature(
-  program: Deno.lint.Program,
-  statement: Statement,
-  name: string,
-  fn: Fn,
-): Signature {
-  const comment = program.comments.filter((item) =>
-    item.range[1] <= statement.range[0]
-  ).at(-1);
-  const previous = program.body.filter((item) =>
-    item.range[1] <= statement.range[0]
-  ).at(-1);
-  const docs = comment?.type === "Block" &&
-      comment.range[0] >= (previous?.range[1] ?? 0) &&
-      comment.value.startsWith("*")
-    ? comment.value
-    : "";
-  const parameters = [...docs.matchAll(docParam)].map((
-    [, type = "", name = ""],
-  ) => ({ type, name }));
-  const returns = /@returns?\s+\{([^}]+)\}/.exec(docs)?.[1];
-  if (
-    !returns || !primitive.test(returns) ||
-    parameters.length !== fn.params.length ||
-    fn.params.some((parameter, index) =>
-      parameter.type !== "Identifier" ||
-      parameter.name !== parameters[index]?.name
-    )
-  ) {
-    throw new Unsupported(
-      fn,
-      "Checked JavaScript needs ordered primitive @param tags and a primitive @returns tag.",
-    );
-  }
-  return { name, parameters, returns };
-}
+const primitiveDocTypes = new Map(
+  ["string", "number", "boolean"].map((type) => [type, type]),
+);
 
 function tsParameter(node: Fn["params"][number]): Parameter {
   if (node.type !== "Identifier" || node.optional) {
@@ -274,7 +239,7 @@ function signature(
       "Expected a named synchronous function with up to six parameters.",
     );
   }
-  if (js) return jsSignature(program, statement, name, fn);
+  if (js) return jsSignature(program, statement, name, fn, primitiveDocTypes);
   const returns = typeName(fn.returnType?.typeAnnotation);
   if (!returns) {
     throw new Unsupported(

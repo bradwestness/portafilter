@@ -1,4 +1,4 @@
-import type { Binding } from "./model.ts";
+import type { Binding, Signature } from "./model.ts";
 
 export class Unsupported extends Error {
   constructor(readonly node: { range: Deno.lint.Range }, message: string) {
@@ -10,6 +10,52 @@ export type StaticFunction =
   | Deno.lint.FunctionDeclaration
   | Deno.lint.ArrowFunctionExpression
   | Deno.lint.FunctionExpression;
+
+const docParam =
+  /@param\s+(?:\{([^{}]+)\}\s+([A-Za-z_$][\w$]*)|([A-Za-z_$][\w$]*)\s+\{([^{}]+)\})(?=\s|$)/g;
+const docReturn = /@returns?\s+\{([^{}]+)\}/g;
+
+export function jsSignature(
+  program: Deno.lint.Program,
+  statement: Deno.lint.Statement,
+  name: string,
+  fn: StaticFunction,
+  types: ReadonlyMap<string, string>,
+): Signature {
+  const comment = program.comments.filter((item) =>
+    item.range[1] <= statement.range[0]
+  ).at(-1);
+  const previous = program.body.filter((item) =>
+    item.range[1] <= statement.range[0]
+  ).at(-1);
+  const docs = comment?.type === "Block" &&
+      comment.range[0] >= (previous?.range[1] ?? 0) &&
+      comment.value.startsWith("*")
+    ? comment.value
+    : "";
+  const parameters = [...docs.matchAll(docParam)].map((
+    [, precedingType, followingName, precedingName, followingType],
+  ) => ({
+    type: types.get((precedingType ?? followingType ?? "").trim()) ?? "",
+    name: followingName ?? precedingName ?? "",
+  }));
+  const returnTags = [...docs.matchAll(docReturn)];
+  const returns = types.get(returnTags[0]?.[1]?.trim() ?? "");
+  if (
+    returnTags.length !== 1 || !returns ||
+    parameters.length !== fn.params.length ||
+    fn.params.some((parameter, index) =>
+      parameter.type !== "Identifier" ||
+      parameter.name !== parameters[index]?.name || !parameters[index]?.type
+    )
+  ) {
+    throw new Unsupported(
+      fn,
+      "Checked JavaScript needs ordered @param tags and one @returns tag with supported types.",
+    );
+  }
+  return { name, parameters, returns };
+}
 
 export function namedFunction(
   node: Deno.lint.Statement | undefined | null,

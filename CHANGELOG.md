@@ -2,6 +2,11 @@
 
 ## [Unreleased]
 
+## [0.1.1] - 2026-12-18
+
+- Verify portable BigInt contracts in checked JavaScript using typed JSDoc
+  signatures and the same proof and execution path as TypeScript.
+
 - Check the pinned upstream TypeScript and JavaScript execution verdicts in CI.
 
 - Verify exact JSR releases immediately after publishing and support JSR-only

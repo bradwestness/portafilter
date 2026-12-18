@@ -43,6 +43,12 @@ checks. Integer arithmetic requires a portable integer implementation model.
 
 ## Portable integers, bytes, and records
 
+Checked JavaScript can declare `bigint` and `boolean` in
+`@param` and `@returns` tags. The verifier checks the JavaScript snapshot and
+lowers it through the same portable proof path as TypeScript. A plain
+`bigint` annotation binds the Core signed 64-bit input or result boundary.
+The portable byte and record bindings below require TypeScript.
+
 `int` and `i64` map to TypeScript `bigint`. Declare `type i32 = bigint` to
 distinguish the signed 32-bit domain. The profile checks typed inputs and
 returns against their signed widths. The `unbounded` mode permits mathematical

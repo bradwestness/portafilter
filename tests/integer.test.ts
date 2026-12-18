@@ -18,10 +18,11 @@ async function fixture(
   mode: "checked" | "unbounded" | "bv",
   body: string,
   clauses: string[] = [],
+  language: "ts" | "js" = "ts",
 ) {
   const dir = await Deno.makeTempDir({ prefix: "portafilter-integer-" });
   try {
-    const spec = `${dir}/integer.ts.v.md`;
+    const spec = `${dir}/integer.${language}.v.md`;
     await Deno.writeTextFile(
       spec,
       [
@@ -33,15 +34,30 @@ async function fixture(
         ...clauses.map(contract),
       ].join("\n"),
     );
+    const declaration = language === "ts"
+      ? "export function calculate(value: bigint): bigint"
+      : "/** @param value {bigint} @returns {bigint} */\n" +
+        "export function calculate(value)";
     await Deno.writeTextFile(
-      `${dir}/integer.ts`,
-      "export function calculate(value: bigint): bigint {\n" + body + "\n}",
+      `${dir}/integer.${language}`,
+      `${declaration} {\n${body}\n}`,
     );
     return await verify([spec]);
   } finally {
     await Deno.remove(dir, { recursive: true });
   }
 }
+
+Deno.test("checked JavaScript BigInt contracts use the portable integer proof", async () => {
+  const clauses = ["- Given @value == 7@", "- Returns @result == value@"];
+  const correct = await fixture("checked", "return value;", clauses, "js");
+  equal(correct.stage, "ok");
+  const incorrect = await fixture("checked", "return 0n;", clauses, "js");
+  equal(incorrect.stage, "proof");
+  equal(incorrect.diagnostics[0]?.witness?.inputs.value, "7");
+  const wrongType = await fixture("checked", "return true;", clauses, "js");
+  equal(wrongType.stage, "check");
+});
 
 Deno.test("proves Core integer arithmetic and executes full-width BigInt examples", async () => {
   const report = await verify([

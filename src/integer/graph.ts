@@ -202,20 +202,17 @@ export async function loadIntegerGraph(
     const folder = String(index++);
     const runnerModule = `${folder}/${basename}`;
     const snapshot = `${temp}/modules/${runnerModule}`;
-    if (!artifact.endsWith(".ts")) {
-      throw new VerificationError(
-        "check",
-        "Portable integer implementations require TypeScript.",
-      );
-    }
     if (!await regularPath(artifact)) {
       throw new VerificationError(
         "dependencies",
-        "Missing regular paired TypeScript implementation.",
+        "Missing regular paired implementation.",
       );
     }
     await Deno.mkdir(`${temp}/modules/${folder}`);
-    const source = await Deno.readTextFile(artifact);
+    const original = await Deno.readTextFile(artifact);
+    const source = basename.endsWith(".js")
+      ? "// @ts-check\n" + original
+      : original;
     await Deno.writeTextFile(snapshot, source);
     const compiled = await loadIntegerImplementation(temp, snapshot);
     const linked = await linkImports(
