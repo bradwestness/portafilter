@@ -1,28 +1,49 @@
 import { checkTopology } from "./topology.ts";
-import { modulePaths } from "./workspace.ts";
+import {
+  modulePaths,
+  regularPath,
+  withinWorkspace,
+  workspaceRoot,
+} from "./workspace.ts";
 import { loadImplementation } from "./compiler.ts";
+import { checkSnapshot } from "./examples.ts";
 import { domain, signatureKey } from "./domain.ts";
 import {
   type Implementation,
   type Module,
   type Returned,
   type Spec,
+  type SpecDocument,
   VerificationError,
 } from "./model.ts";
 import { readSpec } from "./workspace-spec.ts";
+import { refinementContracts } from "./interfaces.ts";
+import {
+  checkBindings,
+  declaredImports,
+  type ImportLink,
+  type LinkedModule,
+  linkImports,
+} from "./imports.ts";
 
 export interface Unit {
   path: string;
+  identity: string;
   basename: string;
-  snapshot: string;
+  runnerModule: string;
   spec: Spec;
   module: Module;
-  dependencies: Map<string, Unit>;
+  fn: Implementation;
+  document: SpecDocument;
+  refinements: Spec[];
+  dependencies: Map<string, ImportLink>;
+  bindingProofs: LinkedModule["refinements"];
 }
 
 export interface FunctionNode {
   unit: Unit;
   fn: Implementation;
+  boundary?: Spec;
 }
 
 function outputs(fn: Implementation): Returned[] {
@@ -31,8 +52,14 @@ function outputs(fn: Implementation): Returned[] {
 
 export function resolveCall(node: FunctionNode, name: string): FunctionNode {
   const imported = node.unit.dependencies.get(name);
-  if (imported) return { unit: imported, fn: imported.module.exported };
-  const fn = [node.unit.module.exported, ...node.unit.module.helpers].find((
+  if (imported) {
+    return {
+      unit: imported.unit,
+      fn: imported.unit.fn,
+      boundary: imported.boundary,
+    };
+  }
+  const fn = [...node.unit.module.exports, ...node.unit.module.helpers].find((
     { signature },
   ) => signature.name === name);
   if (!fn) {
@@ -83,55 +110,115 @@ function validateCalls(unit: Unit): void {
     checked.add(node.fn);
   }
 
-  for (const fn of [unit.module.exported, ...unit.module.helpers]) {
+  for (const fn of [...unit.module.exports, ...unit.module.helpers]) {
     visit({ unit, fn });
   }
 }
 
-function validateImported(caller: Unit, callee: Unit, imported: string): void {
-  if (callee.module.exported.signature.name !== imported) {
+function matchExports(
+  document: SpecDocument,
+  module: Module,
+  artifact: string,
+) {
+  const exports = new Map(module.exports.map((fn) => [fn.signature.name, fn]));
+  if (exports.size !== document.functions.length) {
     throw new VerificationError(
-      "dependencies",
-      `Imported name ${imported} does not match ${callee.path}.`,
+      "export",
+      `Behavior must declare every exported function in ${artifact}.`,
     );
   }
-  for (const capability of callee.spec.permissions) {
-    if (!caller.spec.permissions.includes(capability)) {
+  return document.functions.map((spec) => {
+    const fn = exports.get(spec.signature.name);
+    if (!fn || signatureKey(spec.signature) !== signatureKey(fn.signature)) {
       throw new VerificationError(
-        "dependencies",
-        `Import ${callee.path} widens permissions with ${capability}.`,
+        "export",
+        `The spec signature for ${spec.signature.name} must match the named export in ${artifact}.`,
       );
     }
-  }
+    return { spec, fn };
+  });
 }
 
-async function regularFile(path: string): Promise<string> {
-  try {
-    if ((await Deno.lstat(path)).isFile) return await Deno.readTextFile(path);
-  } catch (error) {
-    if (!(error instanceof Deno.errors.NotFound)) throw error;
+async function readArtifact(
+  directory: string,
+  basename: string,
+): Promise<string> {
+  const path = `${directory}/${basename}`;
+  if (!await regularPath(path)) {
+    throw new VerificationError(
+      "dependencies",
+      `Expected a regular paired file at ${path}.`,
+    );
   }
-  throw new VerificationError(
-    "dependencies",
-    `Expected a regular paired file at ${path}.`,
-  );
+  return await Deno.readTextFile(path);
+}
+
+function validateDocument(document: SpecDocument, imported: boolean): Spec {
+  const first = document.functions[0];
+  if (!first) {
+    throw new VerificationError("parse", "Expected a function signature.");
+  }
+  if (first.integers) {
+    throw new VerificationError(
+      "dependencies",
+      "Integer functions cannot be linked in a scalar proof graph.",
+    );
+  }
+  if (document.kind === "Interface") {
+    throw new VerificationError(
+      "dependencies",
+      `Unbound interface ${document.title}.`,
+    );
+  }
+  if (imported && (first.expectFailure || document.kind === "Tests")) {
+    throw new VerificationError(
+      "dependencies",
+      "A verification test specimen cannot be imported.",
+    );
+  }
+  if (
+    document.functions.some((spec) =>
+      spec.scenarios.length || spec.simulations.length
+    )
+  ) {
+    throw new VerificationError(
+      "dependencies",
+      "Effect modules cannot be imported into a proof graph.",
+    );
+  }
+  return first;
 }
 
 export async function loadGraph(
-  path: string,
+  rootPath: string,
   temp: string,
-  root: Spec,
+  root: SpecDocument,
   override?: string,
+  reports?: ReadonlyMap<string, unknown>,
 ): Promise<Unit[]> {
-  const loaded = new Map<string, Unit>();
+  const loaded = new Map<string, Unit[]>();
   const visiting = new Set<string>();
+  const bindingChecks = new Set<string>();
   const ordered: Unit[] = [];
+  const workspace = await workspaceRoot(modulePaths(rootPath).parent || ".");
+  let modules = 0;
   await Deno.mkdir(`${temp}/modules`);
 
-  async function load(path: string, spec?: Spec): Promise<Unit> {
+  async function load(path: string, document?: SpecDocument): Promise<Unit[]> {
+    try {
+      return await loadModule(path, document);
+    } catch (error) {
+      throw error instanceof VerificationError ? error.inSpec(path) : error;
+    }
+  }
+
+  async function loadModule(
+    path: string,
+    document?: SpecDocument,
+  ): Promise<Unit[]> {
     const { artifact, parent, basename } = modulePaths(path);
-    const key = await Deno.realPath(parent || ".");
-    const identity = JSON.stringify([key, basename]);
+    const directory = await Deno.realPath(parent || ".");
+    const identity = `${directory}/${basename}`;
     if (visiting.has(identity)) {
       throw new VerificationError("dependencies", `Cyclic import at ${path}.`);
     }
@@ -139,69 +226,85 @@ export async function loadGraph(
     if (previous) return previous;
     visiting.add(identity);
 
-    if (!spec && !(await Deno.lstat(path)).isFile) {
-      throw new VerificationError(
-        "dependencies",
-        `Expected a regular paired file at ${path}.`,
-      );
+    const paired = document ?? await readSpec(path);
+    const first = validateDocument(paired, path !== rootPath);
+    const nested = await workspaceRoot(directory);
+    const boundary = withinWorkspace(nested, workspace) ? nested : workspace;
+    const imports = await declaredImports(paired, directory, boundary, reports);
+    const folder = String(modules++);
+    const runnerModule = `${folder}/${basename}`;
+    const snapshot = `${temp}/modules/${runnerModule}`;
+    await Deno.mkdir(`${temp}/modules/${folder}`);
+    const original = path === rootPath && override !== undefined
+      ? override
+      : await readArtifact(directory, basename);
+    const source = basename.endsWith(".js")
+      ? "// @ts-check\n" + original
+      : original;
+    await Deno.writeTextFile(snapshot, source);
+    const module = await loadImplementation(temp, snapshot);
+    const linked = await linkImports(
+      path,
+      source,
+      module.imports,
+      paired,
+      directory,
+      boundary,
+      imports,
+      load,
+    );
+    if (module.imports.length) {
+      await Deno.writeTextFile(snapshot, linked.source);
     }
-    const paired = spec ?? await readSpec(path);
-    if (!spec && paired.expectFailure) {
-      throw new VerificationError(
-        "dependencies",
-        "A negative verification specimen cannot be imported.",
-      );
+    await checkSnapshot(temp, snapshot);
+    const units = matchExports(paired, module, artifact).map((
+      { spec, fn },
+    ) => ({
+      path,
+      identity: identity + ".v.md",
+      basename,
+      runnerModule,
+      spec,
+      fn,
+      module,
+      dependencies: linked.imports,
+      attestedDependencies: imports.attestedDependencies,
+      bindingProofs: [] as LinkedModule["refinements"],
+      document: paired,
+      refinements: [] as Spec[],
+    }));
+    const unit = units[0];
+    if (!unit) {
+      throw new VerificationError("export", "Expected a function export.");
     }
-    if (paired.scenarios.length || paired.simulations.length) {
-      throw new VerificationError(
-        "dependencies",
-        "Effect modules cannot be imported into a proof graph.",
-      );
+    unit.bindingProofs = await checkBindings(
+      path,
+      paired,
+      linked,
+      bindingChecks,
+      (target, doc) =>
+        target === identity + ".v.md"
+          ? Promise.resolve(units)
+          : load(target, doc),
+    );
+    if (first.topology) checkTopology(unit, first.topology);
+    const refinements = await refinementContracts(path, paired);
+    for (const item of units) {
+      item.refinements = refinements.get(item.fn.signature.name) ?? [];
     }
-    if (paired.permissions.some((capability) => capability !== "alloc")) {
+    if (first.permissions.some((capability) => capability !== "alloc")) {
       throw new VerificationError(
         "capabilities",
         "Pure proof modules support only pure or alloc.",
       );
     }
-    const snapshot = `${temp}/modules/${basename}`;
-    const source = spec && override !== undefined
-      ? override
-      : await regularFile(artifact);
-    await Deno.writeTextFile(
-      snapshot,
-      basename.endsWith(".js") ? "// @ts-check\n" + source : source,
-    );
-    const module = await loadImplementation(temp, snapshot);
-    if (
-      signatureKey(paired.signature) !== signatureKey(module.exported.signature)
-    ) {
-      throw new VerificationError(
-        "check",
-        `The spec signature must match the named export in ${artifact}.`,
-      );
-    }
-    const unit: Unit = {
-      path,
-      basename,
-      snapshot,
-      spec: paired,
-      module,
-      dependencies: new Map(),
-    };
-    for (const binding of module.imports) {
-      const callee = await load(`${parent}${binding.source.slice(2)}.v.md`);
-      validateImported(unit, callee, binding.imported);
-      unit.dependencies.set(binding.local, callee);
-    }
-    if (paired.topology) checkTopology(unit, paired.topology);
     validateCalls(unit);
     visiting.delete(identity);
-    loaded.set(identity, unit);
-    ordered.push(unit);
-    return unit;
+    loaded.set(identity, units);
+    ordered.push(...units);
+    return units;
   }
 
-  await load(path, root);
+  await load(rootPath, root);
   return ordered;
 }

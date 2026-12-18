@@ -1,4 +1,13 @@
-import { type Module, type Signature, VerificationError } from "./model.ts";
+import {
+  type IntegerModule,
+  pluginName as integerPlugin,
+} from "./integer/lower.ts";
+import {
+  type EffectImplementation,
+  pluginName as effectPlugin,
+} from "./lower-effects.ts";
+import { pluginName as purePlugin } from "./lower.ts";
+import { type Module, VerificationError } from "./model.ts";
 import { run } from "./process.ts";
 
 interface LowerDiagnostic {
@@ -31,18 +40,20 @@ function lintPayload(stdout: string): LintOutput {
 
 interface Payload {
   module?: Module;
-  signature?: Signature;
+  effects?: EffectImplementation;
+  integers?: IntegerModule;
   unsupported?: string;
 }
 
 async function lower(
   temp: string,
   sourcePath: string,
-  effects: boolean,
+  kind: "pure" | "effects" | "integer",
 ): Promise<Payload> {
-  const plugin = effects
-    ? new URL("./lower-effects.ts", import.meta.url).href
-    : new URL("./lower.ts", import.meta.url).href;
+  const extension = import.meta.url.endsWith(".js") ? "js" : "ts";
+  const filename =
+    { pure: "lower", effects: "lower-effects", integer: "integer/lower" }[kind];
+  const plugin = new URL(`./${filename}.${extension}`, import.meta.url).href;
   const config = `${temp}/lower.json`;
   await Deno.writeTextFile(
     config,
@@ -75,7 +86,9 @@ async function lower(
       firstError.message.replaceAll(sourcePath, "implementation"),
     );
   }
-  const code = effects ? "portafilter-effects/lower" : "portafilter/lower";
+  const code = `${
+    { pure: purePlugin, effects: effectPlugin, integer: integerPlugin }[kind]
+  }/lower`;
   const reports = result.diagnostics.filter((diagnostic) =>
     diagnostic.code === code
   );
@@ -106,7 +119,7 @@ export async function loadImplementation(
   temp: string,
   path: string,
 ): Promise<Module> {
-  const result = await lower(temp, path, false);
+  const result = await lower(temp, path, "pure");
   if (!result.module) {
     throw new VerificationError("tool", "Deno did not return a pure module.");
   }
@@ -116,13 +129,27 @@ export async function loadImplementation(
 export async function loadScenarioImplementation(
   temp: string,
   path: string,
-): Promise<Signature> {
-  const result = await lower(temp, path, true);
-  if (!result.signature) {
+): Promise<EffectImplementation> {
+  const result = await lower(temp, path, "effects");
+  if (!result.effects) {
     throw new VerificationError(
       "tool",
       "Deno did not return a scenario signature.",
     );
   }
-  return result.signature;
+  return result.effects;
+}
+
+export async function loadIntegerImplementation(
+  temp: string,
+  path: string,
+): Promise<IntegerModule> {
+  const result = await lower(temp, path, "integer");
+  if (!result.integers) {
+    throw new VerificationError(
+      "tool",
+      "Deno did not return integer functions.",
+    );
+  }
+  return result.integers;
 }

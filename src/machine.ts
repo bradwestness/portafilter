@@ -1,6 +1,19 @@
+import {
+  checkExamples,
+  equals,
+  exampleRunner,
+  executeRunner,
+  prepareRunner,
+} from "./examples.ts";
 import { domain } from "./domain.ts";
 import type { Unit } from "./graph.ts";
-import { type Example, type Machine, VerificationError } from "./model.ts";
+import {
+  type Diagnostic,
+  type Example,
+  type Machine,
+  type Value,
+  VerificationError,
+} from "./model.ts";
 
 function assertCoverage(
   machine: Machine,
@@ -68,7 +81,7 @@ export function machineExamples(unit: Unit): Example[] {
   const events = domain(event.type, unit.module.aliases);
   if (
     typeof states === "string" || typeof events === "string" ||
-    states.includes("rejected")
+    !machine.accepted && states.includes(machine.rejected ?? "rejected")
   ) {
     throw new VerificationError(
       "check",
@@ -89,14 +102,95 @@ export function machineExamples(unit: Unit): Example[] {
       edge,
     ) => [JSON.stringify([edge.from, edge.event]), edge]),
   );
+  const rejected = machine.rejected ??
+    (machine.accepted ? "Rejected" : "rejected");
+  if (machine.accepted === rejected) {
+    throw new VerificationError(
+      "scenario",
+      "Accepted and rejected variants must be distinct.",
+      machine.line,
+    );
+  }
   return states.flatMap((state) =>
     events.map((event) => {
       const edge = transitions.get(JSON.stringify([state, event]));
       return {
         args: [state, event],
-        expected: edge?.to ?? "rejected",
+        expected: transitionResult(machine.accepted, edge?.to, rejected),
         line: edge?.line ?? machine.line,
       };
     })
   );
+}
+
+function transitionResult(
+  accepted: string | undefined,
+  destination: string | undefined,
+  rejected: string,
+): Value {
+  if (!accepted) return destination ?? rejected;
+  return destination
+    ? { kind: accepted, state: destination }
+    : { kind: rejected };
+}
+
+export function machineMatches(actual: Value, expected: Value): boolean {
+  if (typeof expected !== "object" || expected === null) {
+    return equals(actual, expected);
+  }
+  if (
+    typeof actual !== "object" || actual === null ||
+    actual.kind !== expected.kind
+  ) return false;
+  return !Object.hasOwn(expected, "state") || actual.state === expected.state;
+}
+
+export async function checkMachineTerminal(
+  temp: string,
+  index: number,
+  unit: Unit,
+): Promise<Diagnostic | undefined> {
+  const machine = unit.spec.machine;
+  if (!machine?.terminalCheck) return;
+  const terminal = unit.document.functions.find(({ signature }) =>
+    signature.name === machine.terminalCheck
+  );
+  const state = unit.spec.signature.parameters[0];
+  const signature = terminal?.signature;
+  if (
+    !state || !terminal || !signature || terminal.given.length ||
+    signature.parameters.length !== 1 ||
+    signature.parameters[0]?.type !== state.type ||
+    signature.returns !== "boolean"
+  ) {
+    throw new VerificationError(
+      "scenario",
+      "Terminal check must be a declared unrestricted function from state to bool.",
+      machine.line,
+    );
+  }
+  const states = domain(state.type, unit.module.aliases);
+  if (typeof states === "string") {
+    throw new VerificationError(
+      "scenario",
+      "Expected finite states.",
+      machine.line,
+    );
+  }
+  const examples = states.map((value) => ({
+    line: machine.line,
+    args: [value],
+    expected: machine.terminal.includes(value),
+  }));
+  const runner = await prepareRunner(
+    temp,
+    `terminal-${index}`,
+    exampleRunner(signature.name, unit.runnerModule, examples),
+  );
+  return checkExamples(
+    terminal,
+    examples,
+    await executeRunner<Value[]>(temp, runner),
+    "fsm",
+  ).failure;
 }

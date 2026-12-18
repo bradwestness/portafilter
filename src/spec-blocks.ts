@@ -1,4 +1,11 @@
 import {
+  injectedHost,
+  quotedText,
+  stateAssertion,
+  storageFixture,
+  text as string,
+} from "./host-clauses.ts";
+import {
   type Fixture,
   type Machine,
   type Scenario,
@@ -8,7 +15,8 @@ import {
   type Transition,
   VerificationError,
 } from "./model.ts";
-import { parseCondition, parseInput, parseValue } from "./spec-syntax.ts";
+import { parseArguments, parseCondition, parseValue } from "./spec-syntax.ts";
+import { parseBytes } from "./integer/bytes.ts";
 
 export interface SourceLine {
   text: string;
@@ -19,17 +27,56 @@ export function parseError(line: SourceLine, message: string): never {
   throw new VerificationError("parse", message, line.line);
 }
 
+export function fencedSections(
+  lines: SourceLine[],
+  level: string,
+): SourceLine[][] {
+  const sections: SourceLine[][] = [];
+  let fence: string | undefined;
+  for (const line of lines) {
+    const mark = /^(`{3,}|~{3,})/.exec(line.text)?.[0];
+    if (!fence && line.text.startsWith(level + " ")) sections.push([]);
+    sections.at(-1)?.push(line);
+    if (!fence && mark) fence = mark;
+    else if (fence && mark && mark.startsWith(fence) && line.text === mark) {
+      fence = undefined;
+    }
+  }
+  return sections;
+}
+
 const NAME = "[A-Za-z_$][\\w$]*";
 const EDGE = new RegExp(`^(${NAME})\\s+-->\\s+(${NAME})\\s*:\\s*(${NAME})$`);
 const START = new RegExp(`^\\[\\*\\]\\s+-->\\s+(${NAME})$`);
 const END = new RegExp(`^(${NAME})\\s+-->\\s+\\[\\*\\]$`);
 const FENCE = String.fromCharCode(96).repeat(3);
 
+function machineDirectives(machine: Machine, lines: SourceLine[]): void {
+  for (const line of lines) {
+    const [, directive, value] =
+      /^- (Terminal check|Accepted|Rejected): `([A-Za-z_][\w]*)`$/.exec(
+        line.text,
+      ) ?? [];
+    if (!value) parseError(line, "Unsupported state machine directive.");
+    const field = directive === "Rejected"
+      ? "rejected"
+      : directive === "Accepted"
+      ? "accepted"
+      : "terminalCheck";
+    if (machine[field]) parseError(line, "Duplicate state machine directive.");
+    machine[field] = value;
+  }
+}
+
 export function parseMachine(
   lines: SourceLine[],
   heading: SourceLine,
 ): Machine {
-  const [fence, kind, ...body] = lines;
+  const start = lines.findIndex(({ text }) => text === FENCE + "mermaid");
+  if (start < 0) {
+    return parseError(heading, "Expected a Mermaid state diagram.");
+  }
+  const [fence, kind, ...body] = lines.slice(start);
   if (
     fence?.text !== FENCE + "mermaid" || kind?.text !== "stateDiagram-v2" ||
     body.pop()?.text !== FENCE
@@ -41,6 +88,7 @@ export function parseMachine(
     terminal: [],
     transitions: [],
   };
+  machineDirectives(machine, lines.slice(0, start));
   const keys = new Set<string>();
   for (const line of body) {
     const initial = START.exec(line.text)?.[1];
@@ -75,17 +123,24 @@ export function parseMachine(
 }
 
 const TICK = String.fromCharCode(96);
-const STRING = String.raw`"[^"\\]*(?:\\.[^"\\]*)*"`;
-const HTTP = new RegExp(`^http GET (${STRING}) -> (\\d{3}) (${STRING})$`);
-const TIMEOUT = new RegExp(`^http GET (${STRING}) -> timeout$`);
-const CALL = new RegExp(`^http GET (${STRING}) was (not )?called$`);
+const METHOD = "(GET|HEAD|POST|PUT|PATCH|DELETE|OPTIONS)";
+const HTTP_BODY = `b?${quotedText}`;
+const HTTP = new RegExp(
+  `^http ${METHOD} (${quotedText}) -> (\\d{3}) (${HTTP_BODY})$`,
+);
+const TIMEOUT = new RegExp(`^http ${METHOD} (${quotedText}) -> timeout$`);
+const CALL = new RegExp(
+  `^http ${METHOD} (${quotedText}) was (not )?called(?: with (${HTTP_BODY}))?$`,
+);
 
-function string(input: string, line: SourceLine): string {
-  const value = parseInput(input, line.line);
-  if (typeof value !== "string") {
-    return parseError(line, "Expected a quoted string.");
+function httpBody(input: string, line: SourceLine): string | number[] {
+  if (!input.startsWith("b")) return string(input, line);
+  try {
+    return parseBytes(input).bytes;
+  } catch (error) {
+    if (!(error instanceof Error)) throw error;
+    return parseError(line, error.message);
   }
-  return value;
 }
 
 function url(input: string, line: SourceLine): string {
@@ -115,27 +170,56 @@ function clock(input: string, line: SourceLine): number {
 }
 
 function fixture(input: string, line: SourceLine): Fixture {
-  const timeout = TIMEOUT.exec(input)?.[1];
-  if (timeout) return { kind: "timeout", url: url(timeout, line) };
-  const [, address, rawStatus, body] = HTTP.exec(input) ?? [];
+  const store = storageFixture(input, line);
+  if (store) return store;
+  const [, timeoutMethod, timeout] = TIMEOUT.exec(input) ?? [];
+  if (timeout && timeoutMethod) {
+    return { kind: "timeout", method: timeoutMethod, url: url(timeout, line) };
+  }
+  const [, method, address, rawStatus, body] = HTTP.exec(input) ?? [];
   const status = Number(rawStatus);
-  if (!address || !body || status < 200 || status > 599) {
+  if (!method || !address || !body || status < 200 || status > 599) {
     return parseError(
       line,
-      "Expected a GET response fixture with status 200–599 and a quoted body.",
+      "Expected an HTTP response fixture with status 200–599 and a quoted body.",
     );
   }
-  const text = string(body, line);
-  if ([204, 205, 304].includes(status) && text !== "") {
+  const payload = httpBody(body, line);
+  if (method === "HEAD" && payload.length) {
+    parseError(line, "An HTTP HEAD response cannot have a body.");
+  }
+  if ([204, 205, 304].includes(status) && payload.length) {
     parseError(line, "This HTTP status cannot have a body.");
   }
-  return { kind: "response", url: url(address, line), status, body: text };
+  return {
+    kind: "response",
+    method,
+    url: url(address, line),
+    status,
+    body: payload,
+  };
+}
+
+function addFixture(
+  fixtures: Fixture[],
+  input: string,
+  line: SourceLine,
+): void {
+  const value = fixture(input, line);
+  if (
+    value.kind === "store" &&
+    fixtures.some((other) =>
+      other.kind === "store" && other.capability === value.capability &&
+      other.key === value.key
+    )
+  ) parseError(line, "A storage key can be initialized only once per run.");
+  fixtures.push(value);
 }
 
 function invocation(
   body: string,
   line: SourceLine,
-  name: string,
+  signature: Signature,
 ): ScenarioStep {
   const advance = /^advance_clock\((\d+)(ms|s|m|h)\)$/.exec(body);
   if (advance) {
@@ -150,15 +234,35 @@ function invocation(
     }
     return { kind: "advance", line: line.line, milliseconds };
   }
-  const prefix = name + "(";
+  const prefix = signature.name + "(";
   if (!body.startsWith(prefix) || !body.endsWith(")")) {
     return parseError(line, "Expected a call to the scenario export.");
   }
   return {
     kind: "invoke",
     line: line.line,
-    url: url(body.slice(prefix.length, -1), line),
+    args: scenarioArguments(body.slice(prefix.length, -1), line, signature),
   };
+}
+
+function scenarioArguments(
+  input: string,
+  line: SourceLine,
+  signature: Signature,
+) {
+  if (!injectedHost(signature)) return [url(input, line)];
+  const parameters = signature.parameters.slice(0, -1);
+  const args = parseArguments(input, line.line);
+  if (
+    args.length !== parameters.length ||
+    parameters.some(({ type }, index) => type !== typeof args[index])
+  ) {
+    return parseError(
+      line,
+      "Expected concrete arguments matching the virtual host function signature.",
+    );
+  }
+  return args;
 }
 
 function assertion(body: string, line: SourceLine): ScenarioStep {
@@ -169,16 +273,43 @@ function assertion(body: string, line: SourceLine): ScenarioStep {
       expected: parseValue(body.slice(11), line.line),
     };
   }
-  const call = CALL.exec(body);
-  if (!call?.[1]) {
+  if (body.startsWith("returns contains ")) {
+    return {
+      kind: "contains",
+      line: line.line,
+      expected: string(body.slice(17), line),
+    };
+  }
+  const state = stateAssertion(body, line);
+  if (state) return state;
+  const [, method, address, negated, payload] = CALL.exec(body) ?? [];
+  if (!method || !address || negated && payload) {
     return parseError(line, "Expected a return or HTTP call assertion.");
   }
   return {
     kind: "called",
     line: line.line,
-    url: url(call[1], line),
-    called: call[2] === undefined,
+    method,
+    url: url(address, line),
+    called: negated === undefined,
+    body: payload === undefined ? undefined : requestBytes(payload, line),
   };
+}
+
+function requestBytes(input: string, line: SourceLine): number[] {
+  const body = httpBody(input, line);
+  return typeof body === "string" ? [...new TextEncoder().encode(body)] : body;
+}
+
+function scenarioSeed(body: string, line: SourceLine): number {
+  const seed = Number(body.slice(7));
+  if (!/^seed = \d+$/.test(body) || !Number.isSafeInteger(seed)) {
+    return parseError(
+      line,
+      "Expected a non-negative safe integer scenario seed.",
+    );
+  }
+  return seed;
 }
 
 export function parseScenario(
@@ -192,6 +323,7 @@ export function parseScenario(
   const steps: ScenarioStep[] = [];
   let timestamp: number | undefined;
   let invoked = false;
+  let seed: number | undefined;
   for (const line of lines) {
     const [directive, body, end, ...extra] = line.text.split(TICK);
     if (!body || end !== "" || extra.length) {
@@ -200,9 +332,11 @@ export function parseScenario(
     if (directive === "- Given " && !steps.length) {
       if (body.startsWith("clock = ") && timestamp === undefined) {
         timestamp = clock(body.slice(8), line);
-      } else fixtures.push(fixture(body, line));
+      } else if (body.startsWith("seed = ") && seed === undefined) {
+        seed = scenarioSeed(body, line);
+      } else addFixture(fixtures, body, line);
     } else if (directive === "- When ") {
-      const step = invocation(body, line, signature.name);
+      const step = invocation(body, line, signature);
       invoked ||= step.kind === "invoke";
       steps.push(step);
     } else if (directive === "- Then " && invoked) {
@@ -213,15 +347,22 @@ export function parseScenario(
       );}
   }
   if (
-    timestamp === undefined || !invoked ||
-    !steps.some(({ kind }) => kind === "returns")
+    !invoked ||
+    !steps.some(({ kind }) => kind !== "invoke" && kind !== "advance")
   ) {
     return parseError(
       heading,
-      "A scenario needs a clock, an invocation, and a return assertion.",
+      "A scenario needs an invocation and an assertion.",
     );
   }
-  return { title, line: heading.line, clock: timestamp, fixtures, steps };
+  return {
+    title,
+    seed: seed ?? 0,
+    line: heading.line,
+    clock: timestamp ?? 0,
+    fixtures,
+    steps,
+  };
 }
 
 export function parseSimulation(
@@ -234,7 +375,7 @@ export function parseSimulation(
   const properties: Simulation["properties"] = [];
   let timestamp: number | undefined;
   const method = new RegExp(
-    "^" + signature.name + "\\((" + STRING + ")\\)(.*)$",
+    "^" + signature.name + "\\(((?:" + quotedText + "|[^\"'()])*)\\)(.*)$",
   );
   for (const line of lines) {
     const [directive, body, end, ...extra] = inlineSimulation(line);
@@ -244,10 +385,10 @@ export function parseSimulation(
     if (directive === "- Given " && !properties.length) {
       if (body.startsWith("clock = ") && timestamp === undefined) {
         timestamp = clock(body.slice(8), line);
-      } else fixtures.push(fixture(body, line));
+      } else addFixture(fixtures, body, line);
     } else if (directive === "- ") {
       const [, address, comparison] = method.exec(body) ?? [];
-      if (!address || !comparison) {
+      if (address === undefined || !comparison) {
         parseError(
           line,
           "Expected a simulation property beginning with the exported call.",
@@ -255,7 +396,7 @@ export function parseSimulation(
       }
       properties.push({
         line: line.line,
-        url: url(address, line),
+        args: scenarioArguments(address, line, signature),
         condition: parseCondition("result" + comparison, [], true, line.line),
       });
     } else {parseError(
@@ -263,14 +404,14 @@ export function parseSimulation(
         "Expected simulation setup followed by properties.",
       );}
   }
-  if (timestamp === undefined || !properties.length) {
-    return parseError(heading, "Simulation needs a clock and a property.");
+  if (!properties.length) {
+    return parseError(heading, "Simulation needs a property.");
   }
   return {
     line: heading.line,
     start,
     seeds,
-    clock: timestamp,
+    clock: timestamp ?? 0,
     fixtures,
     properties,
   };
@@ -278,20 +419,20 @@ export function parseSimulation(
 
 function simulationBounds(
   heading: SourceLine,
-): { seeds: number; start: number } {
+): { seeds: number; start: bigint } {
   const [, count, first] =
     /^#### Simulate \((\d+) seeds?(?:, seed_start: (\d+))?\)$/.exec(
       heading.text,
     ) ?? [];
   const seeds = Number(count);
-  const start = Number(first ?? 0);
+  const start = BigInt(first ?? 1);
   if (
     !Number.isInteger(seeds) || seeds < 1 || seeds > 10_000 ||
-    !Number.isSafeInteger(start + seeds - 1)
+    start + BigInt(seeds - 1) > 9223372036854775807n
   ) {
     return parseError(
       heading,
-      "Expected 1–10000 simulation seeds within the JavaScript safe integer range.",
+      "Expected 1–10000 simulation seeds within the nonnegative signed 64-bit range.",
     );
   }
   return { seeds, start };

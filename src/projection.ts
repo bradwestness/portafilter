@@ -1,4 +1,4 @@
-import { and, compares, not, truth } from "./condition.ts";
+import { and, compares, not, stringMatches, truth } from "./condition.ts";
 import { domain } from "./domain.ts";
 import { type FunctionNode, resolveCall, type Unit } from "./graph.ts";
 import {
@@ -66,6 +66,21 @@ function bindCondition(condition: Condition, args: Arguments): Condition {
       };
     case "not":
       return not(bindCondition(condition.operand, args));
+    case "string": {
+      if (condition.reference.kind !== "input") {
+        throw new VerificationError(
+          "proof",
+          "Unexpected result in a precondition.",
+        );
+      }
+      const parameter = substitute(condition.reference, args);
+      return parameter.kind === "literal"
+        ? {
+          kind: "constant",
+          value: stringMatches(parameter.value, condition.test),
+        }
+        : { ...condition, reference: parameter };
+    }
     case "compare": {
       if (condition.reference.kind !== "input") {
         throw new VerificationError(
@@ -110,7 +125,7 @@ function allowed(
 export function project(unit: Unit): ProjectedFunction {
   const paths: Path[] = [];
   const obligations: Obligation[] = [];
-  const parameters = unit.module.exported.signature.parameters;
+  const parameters = unit.fn.signature.parameters;
   const inputTypes = new Map(
     parameters.map((
       { name, type },
@@ -156,12 +171,15 @@ export function project(unit: Unit): ProjectedFunction {
         );
       },
     );
-    const requires = callee.fn === callee.unit.module.exported
-      ? callee.unit.spec.given
-      : [];
+    const requires =
+      callee.unit.document.functions.find(({ signature }) =>
+        signature.name === callee.fn.signature.name
+      )?.given ?? [];
     const constraints = [
       ...required,
-      ...requires.map((condition) => bindCondition(condition, binding)),
+      ...[...requires, ...(callee.boundary?.given ?? [])].map((condition) =>
+        bindCondition(condition, binding)
+      ),
     ];
     obligations.push({
       when: active,
@@ -182,7 +200,7 @@ export function project(unit: Unit): ProjectedFunction {
   }
 
   walk(
-    { unit, fn: unit.module.exported },
+    { unit, fn: unit.fn },
     truth,
     new Map(parameters.map(({ name }) => [name, { kind: "input", name }])),
   );

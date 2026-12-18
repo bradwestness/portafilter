@@ -1,8 +1,7 @@
 import { type Capability, VerificationError } from "./model.ts";
 import type { SourceLine } from "./spec-blocks.ts";
 
-const supported = new Set<string>(["alloc", "async", "http", "clock"]);
-const tick = String.fromCharCode(96);
+import { capabilities } from "./core/syntax.ts";
 
 export function effectivePermissions(
   directives: SourceLine[],
@@ -20,21 +19,7 @@ export function effectivePermissions(
         line.line,
       );
     }
-    const tokens = raw.replaceAll(tick, "").split(",").map((name) =>
-      name.trim()
-    );
-    const permissions = tokens.length === 1 && tokens[0] === "pure"
-      ? []
-      : tokens.map((name) => {
-        if (!supported.has(name)) {
-          throw new VerificationError(
-            "parse",
-            `Unsupported profile capability ${name}.`,
-            line.line,
-          );
-        }
-        return name as Capability;
-      });
+    const permissions = capabilities(raw, line);
     if (directive === "Only") allowed = new Set(permissions);
     else if (directive === "Allow") {
       for (const permission of permissions) allowed.add(permission);

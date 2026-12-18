@@ -1,8 +1,9 @@
+import { readAttestations } from "./src/attestations.ts";
 import { type VerificationReport, verify } from "./mod.ts";
 import { checkCore, type CheckReport } from "./src/core/check.ts";
 
 const usage =
-  "Usage: portafilter <check|verify> [--json] [FILE_OR_DIRECTORY ...]";
+  "Usage: portafilter <check|verify> [--json] [--attestations=FILE] [FILE_OR_DIRECTORY ...]";
 
 function location(file: string, line: number | undefined): string {
   return line === undefined ? file : `${file}:${line}`;
@@ -45,6 +46,9 @@ function printVerification(report: VerificationReport, json: boolean): void {
     if (report.extensions.scenarios_checked) {
       stats.push(`${report.extensions.scenarios_checked} scenario(s)`);
     }
+    if (report.extensions.sequences_checked) {
+      stats.push(`${report.extensions.sequences_checked} sequence(s)`);
+    }
     console.log(`Verified ${specs_checked} spec(s) with ${stats.join(", ")}.`);
     return;
   }
@@ -67,13 +71,16 @@ async function main(args: string[]): Promise<number> {
   }
   if (
     (command !== "verify" && command !== "check") ||
-    options.some((option) => option.startsWith("-") && option !== "--json")
+    options.some((option) =>
+      option.startsWith("-") && option !== "--json" &&
+      !(command === "verify" && option.startsWith("--attestations="))
+    )
   ) {
     console.error(usage);
     return 2;
   }
 
-  const paths = options.filter((option) => option !== "--json");
+  const paths = options.filter((option) => !option.startsWith("-"));
   if (!paths.length) paths.push(".");
   const json = options.includes("--json");
   if (command === "check") {
@@ -81,9 +88,25 @@ async function main(args: string[]): Promise<number> {
     printCheck(report, json);
     return report.passed ? 0 : 1;
   }
-  const report = await verify(paths);
-  printVerification(report, json);
-  return report.passed ? 0 : 1;
+  try {
+    const receipts = options.filter((option) =>
+      option.startsWith("--attestations=")
+    );
+    if (receipts.length > 1) {
+      console.error("Expected one trusted attestations file.");
+      return 2;
+    }
+    const config = receipts[0]?.slice("--attestations=".length);
+    const foreignAttestations = config === undefined
+      ? undefined
+      : readAttestations(JSON.parse(await Deno.readTextFile(config)));
+    const report = await verify(paths, { foreignAttestations });
+    printVerification(report, json);
+    return report.passed ? 0 : 1;
+  } catch (error) {
+    console.error(error instanceof Error ? error.message : String(error));
+    return 2;
+  }
 }
 
 if (import.meta.main) Deno.exit(await main(Deno.args));

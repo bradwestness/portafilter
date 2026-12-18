@@ -1,3 +1,4 @@
+import { decodeLiteral } from "./string-literal.ts";
 import { and, not } from "./condition.ts";
 import {
   type Comparison,
@@ -5,12 +6,13 @@ import {
   type Parameter,
   type Reference,
   type Scalar,
+  type StringTest,
   type Value,
   VerificationError,
 } from "./model.ts";
 
 const TOKEN =
-  /\s*(==|!=|<=|>=|<|>|"(?:[^"\\]|\\.)*"|-?(?:0|[1-9]\d*)(?:\.\d+)?(?:[eE][+-]?\d+)?|[A-Za-z_$][\w$]*|[().:{},])/y;
+  /\s*(==|!=|<=|>=|<|>|"(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'|-?0[xX][0-9a-fA-F]+(?:_[0-9a-fA-F]+)*|-?\d+(?:_\d+)*(?:\.\d+)?(?:[eE][+-]?\d+)?|[A-Za-z_$][\w$]*|[().:{},])/y;
 const NAME = /^[A-Za-z_$][\w$]*$/;
 export type Constants = ReadonlyMap<string, Scalar>;
 
@@ -36,6 +38,10 @@ class Tokens {
     if (!match) this.fail("Unsupported token in specification expression.");
     this.#offset = TOKEN.lastIndex;
     this.#token = match[1];
+  }
+
+  peek(): string | undefined {
+    return this.#token;
   }
 
   take(token: string): boolean {
@@ -71,16 +77,20 @@ function scalar(tokens: Tokens): Scalar {
   const constant = tokens.constants?.get(literal);
   if (constant !== undefined) return constant;
   if (/^-?\d/.test(literal)) {
-    const value = Number(literal);
+    const text = literal.replaceAll("_", "");
+    const value = /^-0x/i.test(text) ? -Number(text.slice(1)) : Number(text);
+    if (/^-?(?:0x[0-9a-f]+|\d+)$/i.test(text) && !Number.isSafeInteger(value)) {
+      tokens.fail("Integer literal exceeds the JavaScript safe integer range.");
+    }
     if (Number.isFinite(value)) return value;
     tokens.fail("Expected a finite number literal.");
   }
   if (literal === "true" || literal === "false") return literal === "true";
-  if (!literal.startsWith('"')) {
+  if (!literal.startsWith('"') && !literal.startsWith("'")) {
     tokens.fail("Expected a scalar literal or declared constant.");
   }
   try {
-    return JSON.parse(literal) as string;
+    return decodeLiteral(literal);
   } catch {
     return tokens.fail("Invalid string literal.");
   }
@@ -104,6 +114,21 @@ function reference(
   return { kind: "result", field };
 }
 
+const comparisons = new Map<string, Comparison>([
+  ["==", "eq"],
+  ["!=", "ne"],
+  ["<", "lt"],
+  ["<=", "le"],
+  [">", "gt"],
+  [">=", "ge"],
+]);
+
+function comparisonOperator(operator: string, tokens: Tokens): Comparison {
+  const comparison = comparisons.get(operator);
+  if (!comparison) tokens.fail("Expected a comparison operator.");
+  return comparison;
+}
+
 function comparison(
   tokens: Tokens,
   parameters: readonly Parameter[],
@@ -111,16 +136,24 @@ function comparison(
 ): Condition {
   const target = reference(tokens, parameters, allowResult);
   const operator = tokens.next();
-  const operations = new Map<string, Comparison>([
-    ["==", "eq"],
-    ["!=", "ne"],
-    ["<", "lt"],
-    ["<=", "le"],
-    [">", "gt"],
-    [">=", "ge"],
-  ]);
-  const operation = operations.get(operator);
-  if (!operation) tokens.fail("Expected a comparison operator.");
+  const operation = comparisonOperator(operator, tokens);
+  if ((operation === "eq" || operation === "ne") && tokens.take("(")) {
+    const right = implication(tokens, parameters, allowResult);
+    tokens.expect(")");
+    const equalsTrue: Condition = {
+      kind: "compare",
+      reference: target,
+      operator: "eq",
+      value: true,
+    };
+    const equalsFalse: Condition = { ...equalsTrue, value: false };
+    const equality: Condition = {
+      kind: "or",
+      left: and(equalsTrue, right),
+      right: and(equalsFalse, not(right)),
+    };
+    return operation === "eq" ? equality : not(equality);
+  }
   return {
     kind: "compare",
     reference: target,
@@ -129,19 +162,74 @@ function comparison(
   };
 }
 
+const predicates = new Map<string, Exclude<StringTest["kind"], "length">>([
+  ["is_empty", "empty"],
+  ["is_ascii", "ascii"],
+  ["is_ascii_printable", "printable"],
+  ["is_ascii_alphanumeric", "alphanumeric"],
+  ["has_control_chars", "control"],
+  ["starts_with", "starts"],
+  ["ends_with", "ends"],
+  ["contains", "contains"],
+]);
+
+function predicateText(tokens: Tokens): string {
+  tokens.expect(",");
+  const text = scalar(tokens);
+  if (typeof text !== "string") {
+    return tokens.fail("Expected a string predicate argument.");
+  }
+  return text;
+}
+
 function atom(
   tokens: Tokens,
   parameters: readonly Parameter[],
   allowResult: boolean,
 ): Condition {
   if (tokens.take("(")) {
-    const inner = disjunction(tokens, parameters, allowResult);
+    const inner = implication(tokens, parameters, allowResult);
     tokens.expect(")");
     return inner;
   }
   if (tokens.take("not")) return not(atom(tokens, parameters, allowResult));
   if (tokens.take("true")) return { kind: "constant", value: true };
   if (tokens.take("false")) return { kind: "constant", value: false };
+  if (
+    tokens.peek() === "len" && !parameters.some(({ name }) => name === "len")
+  ) {
+    tokens.next();
+    tokens.expect("(");
+    const target = reference(tokens, parameters, allowResult);
+    tokens.expect(")");
+    const operator = comparisonOperator(tokens.next(), tokens);
+    const units = scalar(tokens);
+    if (
+      typeof units !== "number" || !Number.isSafeInteger(units) ||
+      Math.abs(units) > 4096
+    ) {
+      tokens.fail(
+        "String length comparisons require an integer bound within 4096 code units.",
+      );
+    }
+    return {
+      kind: "string",
+      reference: target,
+      test: { kind: "length", operator, units },
+    };
+  }
+  const test = predicates.get(tokens.peek() ?? "");
+  if (test && !parameters.some(({ name }) => name === tokens.peek())) {
+    tokens.next();
+    tokens.expect("(");
+    const target = reference(tokens, parameters, allowResult);
+    const predicate: StringTest =
+      test === "starts" || test === "ends" || test === "contains"
+        ? { kind: test, text: predicateText(tokens) }
+        : { kind: test };
+    tokens.expect(")");
+    return { kind: "string", reference: target, test: predicate };
+  }
   return comparison(tokens, parameters, allowResult);
 }
 
@@ -173,6 +261,21 @@ function disjunction(
   return result;
 }
 
+function implication(
+  tokens: Tokens,
+  parameters: readonly Parameter[],
+  allowResult: boolean,
+): Condition {
+  const left = disjunction(tokens, parameters, allowResult);
+  return tokens.take("implies")
+    ? {
+      kind: "or",
+      left: not(left),
+      right: implication(tokens, parameters, allowResult),
+    }
+    : left;
+}
+
 export function parseCondition(
   text: string,
   parameters: readonly Parameter[],
@@ -181,7 +284,7 @@ export function parseCondition(
   constants?: Constants,
 ): Condition {
   const tokens = new Tokens(text, line, constants);
-  const result = disjunction(tokens, parameters, allowResult);
+  const result = implication(tokens, parameters, allowResult);
   tokens.finish();
   return result;
 }
@@ -228,4 +331,19 @@ export function parseValue(
     : scalar(tokens);
   tokens.finish();
   return value;
+}
+
+export function parseArguments(
+  text: string,
+  line: number,
+  constants?: Constants,
+): Scalar[] {
+  if (!text.trim()) return [];
+  const tokens = new Tokens(text, line, constants);
+  const args: Scalar[] = [];
+  do {
+    args.push(scalar(tokens));
+  } while (tokens.take(","));
+  tokens.finish();
+  return args;
 }

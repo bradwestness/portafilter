@@ -10,6 +10,10 @@
 
 - When `text == "guide"`, returns `result == "guide"`
 
+| text                      | returns                   | seed |
+| ------------------------- | ------------------------- | ---- |
+| `@file("echo-input.txt")` | `@file("echo-input.txt")` | 12   |
+
 #### Case: compare literal text against a local fixture
 
 - `text`:

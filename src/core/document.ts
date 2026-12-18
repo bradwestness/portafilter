@@ -39,9 +39,10 @@ export interface CoreDocument {
   title: string;
   sections: string[];
   functions: ReturnType<typeof signature>[];
+  blocks: Block[];
 }
 
-interface Block {
+export interface Block {
   kind: string;
   heading: Line;
   content: Line[];
@@ -54,7 +55,7 @@ function lines(markdown: string): Line[] {
   })).filter(({ text }) => text.length > 0);
 }
 
-function blocks(content: Line[]): Block[] {
+function blocks(content: Line[], strict = true): Block[] {
   const blocks: Block[] = [];
   let active: Block | undefined;
   let fence: { text: string; line: Line } | undefined;
@@ -68,11 +69,11 @@ function blocks(content: Line[]): Block[] {
     } else if (marks) {
       fence = { text: marks, line };
     } else if (line.text.startsWith("# ")) {
-      bad(line, "Expected a single module title.");
+      if (strict) bad(line, "Expected a single module title.");
     } else if (line.text.startsWith("## ")) {
       const label = line.text.slice(3);
       const kind = label.startsWith("Sequence: ") ? "Sequence" : label;
-      if (!sections.has(kind) || kind === "Scenario") {
+      if (strict && (!sections.has(kind) || kind === "Scenario")) {
         bad(line, "Unknown Core section.");
       }
       active = { kind, heading: line, content: [] };
@@ -81,7 +82,7 @@ function blocks(content: Line[]): Block[] {
     }
     active?.content.push(line);
   }
-  if (fence) bad(fence.line, "Unclosed fenced code block.");
+  if (fence && strict) bad(fence.line, "Unclosed fenced code block.");
   return blocks;
 }
 
@@ -114,7 +115,7 @@ function behavior(block: Block): CoreDocument["functions"] {
   const names = new Set<string>();
   let sub: Line | undefined;
   let properties = 0;
-  let fenced = false;
+  let fence: string | undefined;
 
   function finish(): void {
     if (sub?.text.startsWith("#### Simulate") && properties === 0) {
@@ -123,11 +124,15 @@ function behavior(block: Block): CoreDocument["functions"] {
   }
 
   for (const line of block.content) {
-    if (/^(`{3,}|~{3,})/.test(line.text)) {
-      fenced = !fenced;
+    const mark = /^(`{3,}|~{3,})/.exec(line.text)?.[1];
+    if (fence) {
+      if (mark?.startsWith(fence) && line.text === mark) fence = undefined;
       continue;
     }
-    if (fenced) continue;
+    if (mark) {
+      fence = mark;
+      continue;
+    }
     files(line);
     if (line.text.startsWith("### ")) {
       finish();
@@ -148,6 +153,16 @@ function behavior(block: Block): CoreDocument["functions"] {
         bad(line, "Expected a function before its contract.");
       }
       contract(line);
+    } else if (
+      !sub && line.text.startsWith("- ") &&
+      !/^- Param `[A-Za-z_][\w]*`: .+$/.test(line.text)
+    ) {
+      bad(line, "Unknown function directive.");
+    } else if (
+      sub?.text.startsWith("#### Simulate") &&
+      /^- Given `seed\s*=/.test(line.text)
+    ) {
+      bad(line, "Simulation seeds belong in the Simulate header.");
     } else if (
       sub?.text.startsWith("#### Simulate") && /^- `.+`$/.test(line.text)
     ) {
@@ -193,6 +208,18 @@ function validateSection(block: Block): void {
   }
 }
 
+/** Locate an expectation even when another section intentionally fails parsing. */
+export function failureSection(markdown: string): Block | undefined {
+  const expectations = blocks(lines(markdown), false).filter(({ kind }) =>
+    kind === "Expect Failure"
+  );
+  const block = expectations[0];
+  if (expectations.length === 1 && block) {
+    validateSection(block);
+    return block;
+  }
+}
+
 /** Parse portable Core document structure without selecting a host implementation. */
 export function parseCore(markdown: string): CoreDocument {
   const [title, ...content] = lines(markdown);
@@ -228,15 +255,14 @@ export function parseCore(markdown: string): CoreDocument {
       functions.push(...behavior(block));
     } else validateSection(block);
   }
-  if (names.has("Interface") && names.has("Implements")) {
-    throw new VerificationError(
-      "parse",
-      "An Interface cannot declare Implements.",
-    );
+  const implementation = parsed.find(({ kind }) => kind === "Implements");
+  if (implementation && !names.has("Behavior")) {
+    bad(implementation.heading, "Implements requires a Behavior section.");
   }
   return {
     title: title.text.slice(2),
     sections: parsed.map(({ kind }) => kind),
     functions,
+    blocks: parsed,
   };
 }

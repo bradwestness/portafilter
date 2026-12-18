@@ -1,4 +1,10 @@
-import { compares, evaluate, readResult, truth } from "./condition.ts";
+import {
+  compares,
+  evaluate,
+  readResult,
+  stringMatches,
+  truth,
+} from "./condition.ts";
 import { accepts, type Domain, domain } from "./domain.ts";
 import type { Unit } from "./graph.ts";
 import {
@@ -16,14 +22,19 @@ import {
   type Projection,
   resultValue,
 } from "./projection.ts";
-import { run } from "./process.ts";
+import { solve } from "./solver.ts";
 import { orderedNumbers, witnessScalar } from "./numeric.ts";
+import {
+  decodeString,
+  smtString,
+  stringDomain,
+  StringPredicates,
+} from "./string-proof.ts";
 import { solverVerdict } from "./solver-verdict.ts";
 
-interface Partition {
-  symbol: string;
-  values: Scalar[];
-}
+type Partition =
+  | { symbol: string; kind: "string"; predicates: StringPredicates }
+  | { symbol: string; kind: "finite"; values: Scalar[] };
 
 interface Query {
   test: string;
@@ -36,6 +47,7 @@ type Partitions = Map<string, Partition>;
 function literals(condition: Condition): Scalar[] {
   switch (condition.kind) {
     case "constant":
+    case "string":
       return [];
     case "compare":
       return [condition.value];
@@ -57,6 +69,7 @@ function ordering(condition: Condition): boolean {
     case "or":
       return ordering(condition.left) || ordering(condition.right);
     case "constant":
+    case "string":
       return false;
   }
 }
@@ -76,6 +89,21 @@ function representatives(
   return [...compared, type === "number" ? other : String(other)];
 }
 
+function usesStringPredicate(condition: Condition): boolean {
+  switch (condition.kind) {
+    case "string":
+      return true;
+    case "and":
+    case "or":
+      return usesStringPredicate(condition.left) ||
+        usesStringPredicate(condition.right);
+    case "not":
+      return usesStringPredicate(condition.operand);
+    default:
+      return false;
+  }
+}
+
 function partition(unit: Unit, model: ProjectedFunction): Partitions {
   const conditions = [
     ...unit.spec.given,
@@ -87,16 +115,19 @@ function partition(unit: Unit, model: ProjectedFunction): Partitions {
   ];
   const values = conditions.flatMap(literals);
   const ordered = conditions.some(ordering);
-  return new Map(
-    unit.spec.signature.parameters.map(({ name, type }, index) => [name, {
-      symbol: `p${index}`,
-      values: representatives(
-        domain(type, unit.module.aliases),
-        values,
-        ordered,
-      ),
-    }]),
-  );
+  const strings = conditions.some(usesStringPredicate);
+  return new Map(unit.spec.signature.parameters.map(({ name, type }, index) => {
+    const symbol = `p${index}`;
+    const input = domain(type, unit.module.aliases);
+    const partition: Partition = strings && input === "string"
+      ? { symbol, kind: "string", predicates: new StringPredicates(symbol) }
+      : {
+        symbol,
+        kind: "finite",
+        values: representatives(input, values, ordered),
+      };
+    return [name, partition];
+  }));
 }
 
 function inputComparison(
@@ -107,6 +138,18 @@ function inputComparison(
 ): string {
   const input = partitions.get(name);
   if (!input) throw new VerificationError("proof", `Unknown input ${name}.`);
+  if (input.kind === "string") {
+    if (operator !== "eq" && operator !== "ne") {
+      throw new VerificationError(
+        "proof",
+        "Ordered comparison requires numbers.",
+      );
+    }
+    const eq = typeof value === "string"
+      ? `(= ${input.symbol} ${smtString(value)})`
+      : "false";
+    return operator === "eq" ? eq : `(not ${eq})`;
+  }
   if (operator === "eq" || operator === "ne") {
     const index = input.values.indexOf(value);
     const equality = index < 0 ? "false" : `(= ${input.symbol} ${index})`;
@@ -140,16 +183,46 @@ function resultComparison(
   const read = result.kind === "input"
     ? undefined
     : readResult(result.kind === "unit" ? null : result.value, field);
-  if (
-    operator !== "eq" && operator !== "ne" && read !== undefined &&
-    (typeof read !== "number" || typeof value !== "number")
-  ) {
-    throw new VerificationError(
-      "proof",
-      "Ordered comparison requires numbers.",
-    );
-  }
+  if (read === undefined) return "false";
   return String(compares(read, operator, value));
+}
+
+function encodeString(
+  condition: Extract<Condition, { kind: "string" }>,
+  partitions: Partitions,
+  result?: Projection,
+): string {
+  const { reference, test } = condition;
+  if (reference.kind === "result" && !result) {
+    throw new VerificationError("proof", "Unexpected result reference.");
+  }
+  const name = reference.kind === "input"
+    ? reference.name
+    : result?.kind === "input" && reference.field === undefined
+    ? result.name
+    : undefined;
+  if (name === undefined) {
+    const value = result?.kind === "record" || result?.kind === "literal"
+      ? result.value
+      : undefined;
+    const literal = value !== undefined && reference.kind === "result"
+      ? readResult(value, reference.field)
+      : undefined;
+    if (typeof literal !== "string") {
+      return "false";
+    }
+    return String(stringMatches(literal, test));
+  }
+  const input = partitions.get(name);
+  if (!input) throw new VerificationError("proof", `Unknown input ${name}.`);
+  if (input.kind === "string") return input.predicates.bind(test);
+  if (input.values.some((value) => typeof value !== "string")) {
+    throw new VerificationError("proof", "String predicate requires text.");
+  }
+  const terms = input.values.flatMap((value, index) =>
+    stringMatches(value, test) ? [`(= ${input.symbol} ${index})`] : []
+  );
+  return `(or false ${terms.join(" ")})`;
 }
 
 function encode(
@@ -167,6 +240,8 @@ function encode(
       } ${encode(condition.right, partitions, result)})`;
     case "not":
       return `(not ${encode(condition.operand, partitions, result)})`;
+    case "string":
+      return encodeString(condition, partitions, result);
     case "compare": {
       const ref = condition.reference;
       if (ref.kind === "input") {
@@ -196,17 +271,9 @@ function goal(
   model: ProjectedFunction,
   partitions: Partitions,
 ): { header: string[]; checks: Query[] } {
-  const header = [
-    "(set-logic QF_LIA)",
-    "(set-option :timeout 3000)",
-    ...[...partitions.values()].flatMap(({ symbol, values }) => [
-      `(declare-const ${symbol} Int)`,
-      `(assert (and (<= 0 ${symbol}) (< ${symbol} ${values.length})))`,
-    ]),
-    ...unit.spec.given.map((condition) =>
-      `(assert ${encode(condition, partitions)})`
-    ),
-  ];
+  const given = unit.spec.given.map((condition) =>
+    `(assert ${encode(condition, partitions)})`
+  );
   const obligations = model.obligations.map(({ when, must, name }) => ({
     test: `(and ${encode(when, partitions)} (not ${encode(must, partitions)}))`,
     message:
@@ -221,7 +288,64 @@ function goal(
     line,
     message: "Z3 found an input that violates the contract.",
   }));
+  const header = [
+    [...partitions.values()].some(({ kind }) => kind === "string")
+      ? "(set-logic ALL)"
+      : "(set-logic QF_LIA)",
+    "(set-option :timeout 3000)",
+    ...[...partitions.values()].flatMap((input) =>
+      input.kind === "string"
+        ? [...stringDomain(input.symbol), ...input.predicates.constraints()]
+        : [
+          `(declare-const ${input.symbol} Int)`,
+          `(assert (and (<= 0 ${input.symbol}) (< ${input.symbol} ${input.values.length})))`,
+        ]
+    ),
+    ...given,
+  ];
   return { header, checks: [...obligations, ...contracts] };
+}
+
+function definedResult(
+  condition: Condition,
+  partitions: Partitions,
+  result: Projection,
+): string {
+  switch (condition.kind) {
+    case "constant":
+      return "true";
+    case "not":
+      return definedResult(condition.operand, partitions, result);
+    case "and":
+    case "or": {
+      const left = definedResult(condition.left, partitions, result);
+      const right = definedResult(condition.right, partitions, result);
+      if (left === "true" && right === "true") return "true";
+      const test = encode(condition.left, partitions, result);
+      const shortCircuit = condition.kind === "or" ? test : `(not ${test})`;
+      return `(and ${left} (or ${shortCircuit} ${right}))`;
+    }
+    default:
+      return String(resultOperandExists(condition, result));
+  }
+}
+
+function resultOperandExists(
+  condition: Extract<Condition, { kind: "compare" | "string" }>,
+  result: Projection,
+): boolean {
+  const ref = condition.reference;
+  if (ref.kind === "input") return true;
+  if (result.kind === "input") return ref.field === undefined;
+  const value = readResult(
+    result.kind === "unit" ? null : result.value,
+    ref.field,
+  );
+  if (condition.kind === "string") return typeof value === "string";
+  if (condition.operator === "eq" || condition.operator === "ne") {
+    return value !== undefined;
+  }
+  return typeof value === "number" && typeof condition.value === "number";
 }
 
 function pathViolation(
@@ -229,31 +353,10 @@ function pathViolation(
   ensures: Condition,
   partitions: Partitions,
 ): string {
-  return `(and ${encode(path.when, partitions)} (not ${
-    encode(ensures, partitions, path.value)
-  }))`;
-}
-
-async function solve(lines: string[]): Promise<string> {
-  try {
-    const result = await run(
-      "z3",
-      ["-in", "-smt2"],
-      [...lines, "(exit)", ""].join("\n"),
-    );
-    if (!result.success) {
-      throw new VerificationError(
-        "tool",
-        "Z3 did not produce the expected proof results.",
-      );
-    }
-    return result.stdout.trim();
-  } catch (error) {
-    if (error instanceof Deno.errors.NotFound) {
-      throw new VerificationError("tool", "Z3 was not found on PATH.");
-    }
-    throw error;
-  }
+  const active = encode(path.when, partitions);
+  const defined = definedResult(ensures, partitions, path.value);
+  const holds = encode(ensures, partitions, path.value);
+  return `(and ${active} (not (and ${defined} ${holds})))`;
 }
 
 async function witness(
@@ -270,14 +373,18 @@ async function witness(
     `(get-value (${symbols.join(" ")}))`,
   ]);
   const entries = new Map(
-    [...result.matchAll(/\((p\d+)\s+(\d+)\)/g)].map((
+    [...result.matchAll(/\((p\d+)\s+(\d+|"[^"]*")\)/g)].map((
       [, name, value],
-    ) => [name, Number(value)]),
+    ) => [name, value]),
   );
   return Object.fromEntries(
-    [...partitions].map(([name, { symbol, values }]) => {
-      const index = entries.get(symbol);
-      const value = index === undefined ? undefined : values[index];
+    [...partitions].map(([name, input]) => {
+      const encoded = entries.get(input.symbol);
+      const value = encoded === undefined
+        ? undefined
+        : input.kind === "string"
+        ? decodeString(encoded)
+        : input.values[Number(encoded)];
       if (value === undefined) {
         throw new VerificationError(
           "tool",

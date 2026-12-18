@@ -25,14 +25,8 @@ export function equals(actual: Value, expected: Value): boolean {
 
 const flags = ["--no-config", "--no-npm", "--no-remote"];
 
-export async function prepareRunner(
-  temp: string,
-  name: string,
-  source: string,
-): Promise<string> {
-  const runner = `${temp}/${name}.ts`;
-  await Deno.writeTextFile(runner, source);
-  const checked = await run("deno", ["check", ...flags, runner]);
+export async function checkSnapshot(temp: string, path: string): Promise<void> {
+  const checked = await run("deno", ["check", ...flags, path]);
   if (!checked.success) {
     throw new VerificationError(
       "check",
@@ -40,6 +34,16 @@ export async function prepareRunner(
         "Deno could not type-check the snapshot.",
     );
   }
+}
+
+export async function prepareRunner(
+  temp: string,
+  name: string,
+  source: string,
+): Promise<string> {
+  const runner = `${temp}/${name}.ts`;
+  await Deno.writeTextFile(runner, source);
+  await checkSnapshot(temp, runner);
   return runner;
 }
 
@@ -86,6 +90,7 @@ export function checkExamples(
   examples: Example[],
   results: Value[],
   kind: "example" | "fsm",
+  matches = equals,
 ): { checked: number; failure?: Diagnostic } {
   for (const [index, example] of examples.entries()) {
     const actual = results[index];
@@ -101,7 +106,7 @@ export function checkExamples(
         },
       };
     }
-    if (actual === undefined || !equals(actual, example.expected)) {
+    if (actual === undefined || !matches(actual, example.expected)) {
       return {
         checked: index,
         failure: {
@@ -111,7 +116,13 @@ export function checkExamples(
           message: kind === "fsm"
             ? "State machine transition does not match."
             : "Example return value does not match.",
-          witness: { kind, inputs, actual, expected: example.expected },
+          witness: {
+            kind,
+            seed: example.seed,
+            inputs,
+            actual,
+            expected: example.expected,
+          },
         },
       };
     }

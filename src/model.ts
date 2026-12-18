@@ -1,13 +1,32 @@
+import type {
+  IntegerSpec,
+  InvariantDeclaration,
+} from "./integer/expression.ts";
+
 export type Scalar = string | boolean | number;
 export type Value = Scalar | Readonly<Record<string, Scalar>> | null;
 export type Inputs = Readonly<Record<string, Scalar>>;
-export type Capability = "alloc" | "async" | "http" | "clock";
+export type Capability =
+  | "alloc"
+  | "async"
+  | "http"
+  | "clock"
+  | "io"
+  | "rng"
+  | "fs"
+  | "db"
+  | "net";
 export type Reference = { kind: "input"; name: string } | {
   kind: "result";
   field?: string;
 };
 
 export type Comparison = "eq" | "ne" | "lt" | "le" | "gt" | "ge";
+
+export type StringTest =
+  | { kind: "empty" | "ascii" | "printable" | "alphanumeric" | "control" }
+  | { kind: "starts" | "ends" | "contains"; text: string }
+  | { kind: "length"; operator: Comparison; units: number };
 
 export type Condition =
   | { kind: "constant"; value: boolean }
@@ -17,6 +36,7 @@ export type Condition =
     operator: Comparison;
     value: Scalar;
   }
+  | { kind: "string"; reference: Reference; test: StringTest }
   | { kind: "not"; operand: Condition }
   | { kind: "and" | "or"; left: Condition; right: Condition };
 
@@ -39,6 +59,7 @@ export interface Contract {
 
 export interface Example {
   line: number;
+  seed?: number;
   args: Scalar[];
   expected: Value;
 }
@@ -49,6 +70,7 @@ export type CaseCell =
 
 export interface ConcreteCase {
   line: number;
+  seed?: number;
   args: CaseCell[];
   expected: CaseCell;
 }
@@ -63,22 +85,54 @@ export interface Transition {
 export interface Machine {
   line: number;
   initial?: string;
+  terminalCheck?: string;
+  accepted?: string;
+  rejected?: string;
   terminal: string[];
   transitions: Transition[];
 }
 
 export type Fixture =
-  | { kind: "response"; url: string; status: number; body: string }
-  | { kind: "timeout"; url: string };
+  | {
+    kind: "response";
+    method: string;
+    url: string;
+    status: number;
+    body: string | number[];
+  }
+  | { kind: "timeout"; method: string; url: string }
+  | {
+    kind: "store";
+    capability: "db" | "fs";
+    key: string;
+    value: string | null;
+  };
 
 export type ScenarioStep =
-  | { kind: "invoke"; line: number; url: string }
+  | { kind: "invoke"; line: number; args: Scalar[] }
   | { kind: "advance"; line: number; milliseconds: number }
   | { kind: "returns"; line: number; expected: Value }
-  | { kind: "called"; line: number; url: string; called: boolean };
+  | { kind: "contains"; line: number; expected: string }
+  | { kind: "stdout"; line: number; contains: boolean; expected: string }
+  | {
+    kind: "store";
+    line: number;
+    capability: "db" | "fs";
+    key: string;
+    expected: string | null;
+  }
+  | {
+    kind: "called";
+    line: number;
+    method: string;
+    url: string;
+    called: boolean;
+    body?: number[];
+  };
 
 export interface Scenario {
   title: string;
+  seed: number;
   line: number;
   clock: number;
   fixtures: Fixture[];
@@ -88,10 +142,10 @@ export interface Scenario {
 export interface Simulation {
   line: number;
   seeds: number;
-  start: number;
+  start: bigint;
   clock: number;
   fixtures: Fixture[];
-  properties: { line: number; url: string; condition: Condition }[];
+  properties: { line: number; args: Scalar[]; condition: Condition }[];
 }
 
 export interface TopologyEdge {
@@ -114,9 +168,13 @@ export interface FuzzBlock {
   properties: { line: number; condition: Condition }[];
 }
 
+export type OverflowMode = "checked" | "unbounded" | "bv";
+
 export interface Spec {
   signature: Signature;
   permissions: Capability[];
+  overflow: OverflowMode;
+  integers?: IntegerSpec;
   given: Condition[];
   contracts: Contract[];
   examples: Example[];
@@ -127,6 +185,41 @@ export interface Spec {
   scenarios: Scenario[];
   simulations: Simulation[];
   fuzz: FuzzBlock[];
+  sequences?: Sequence[];
+}
+
+export interface Sequence {
+  seed: number;
+  participants: Map<string, string | undefined>;
+  calls: SequenceCall[];
+}
+
+export interface SequenceCall {
+  line: number;
+  receiver: string;
+  name: string;
+  args: Scalar[];
+  expected?: Value;
+  stdout?: string;
+}
+
+export interface SpecImport {
+  path: string;
+  alias?: string;
+  allow?: Capability[];
+  line: number;
+}
+
+export interface SpecDocument {
+  title: string;
+  kind: "Behavior" | "Interface" | "Tests";
+  functions: Spec[];
+  sequences: Sequence[];
+  implements: string[];
+  imports: SpecImport[];
+  bindings: Map<string, string>;
+  invariants?: InvariantDeclaration[];
+  integerConstants?: { text: string; line: number }[];
 }
 
 export type Atom = { kind: "literal"; value: Scalar } | {
@@ -149,30 +242,43 @@ export interface Binding {
   local: string;
   imported: string;
   source: string;
+  start: number;
+  end: number;
 }
 
 export interface Module {
-  exported: Implementation;
+  exports: Implementation[];
   helpers: Implementation[];
   aliases: Record<string, string[]>;
   imports: Binding[];
 }
 
-export type FailureStage =
-  | "parse"
-  | "dependencies"
-  | "check"
-  | "capabilities"
-  | "proof"
-  | "scenario"
-  | "simulate"
-  | "tool";
+export const canonicalStages = [
+  "parse",
+  "dependencies",
+  "check",
+  "capabilities",
+  "export",
+  "proof",
+  "budget",
+  "scenario",
+  "simulate",
+  "coverage",
+  "mutation",
+] as const;
+
+export type FailureStage = typeof canonicalStages[number] | "tool";
 
 export type SpecialNumber = { number: "NaN" | "Infinity" | "-Infinity" };
 
+/** An exact integer token for replay seeds outside JavaScript's safe range. */
+export interface RawReplaySeed {
+  readonly rawJSON: string;
+}
+
 export interface Witness {
   kind: "smt" | "example" | "fsm" | "scenario" | "fuzz" | "simulate";
-  seed?: number;
+  seed?: number | RawReplaySeed;
   inputs: Readonly<Record<string, Scalar | SpecialNumber>>;
   actual?: Value | SpecialNumber;
   expected?: Value;
@@ -196,7 +302,18 @@ export class VerificationError extends Error {
     message: string,
     readonly line?: number,
     readonly column?: number,
+    readonly spec?: string,
   ) {
     super(message);
+  }
+
+  inSpec(spec: string): VerificationError {
+    return this.spec ? this : new VerificationError(
+      this.stage,
+      this.message,
+      this.line,
+      this.column,
+      spec,
+    );
   }
 }

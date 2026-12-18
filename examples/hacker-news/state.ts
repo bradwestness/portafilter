@@ -1,3 +1,4 @@
+import { acceptFeedEvent } from "./feed-request.ts";
 import { feedPhase, type Phase } from "./feed-phase.ts";
 import type { Story } from "./model.ts";
 
@@ -19,8 +20,13 @@ export const initialFeed: FeedState = {
 };
 
 export function reduceFeed(state: FeedState, event: FeedEvent): FeedState {
-  if (event.type === "refresh" && event.request <= state.request) return state;
-  if (event.type !== "refresh" && event.request !== state.request) return state;
+  if (
+    !acceptFeedEvent({
+      refresh: event.type === "refresh",
+      mayRefresh: !(event.request <= state.request),
+      matchesActive: event.request === state.request,
+    })
+  ) return state;
   const phase = feedPhase(state.phase, event.type);
   if (phase === "rejected") return state;
   if (event.type === "loaded") {

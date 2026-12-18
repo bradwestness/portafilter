@@ -13,11 +13,16 @@ import { type Constants, parseValue } from "./spec-syntax.ts";
 
 const TICK = String.fromCharCode(96);
 
-function cell(text: string, line: SourceLine, constants: Constants): CaseCell {
+export function parseCaseCell(
+  text: string,
+  line: SourceLine,
+  constants: Constants,
+): CaseCell {
   const value = text.startsWith(TICK) && text.endsWith(TICK)
     ? text.slice(1, -1)
     : text;
-  const file = /^@file\((".*")\)$/.exec(value)?.[1];
+  const file = /^@file\(("(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*')\)$/.exec(value)
+    ?.[1];
   if (!file) {
     return { kind: "value", value: parseValue(value, line.line, constants) };
   }
@@ -25,6 +30,9 @@ function cell(text: string, line: SourceLine, constants: Constants): CaseCell {
   if (
     typeof path !== "string" || !path || path !== path.trim() ||
     /[:\\]/.test(path) || path.startsWith("/") ||
+    [...path].some((char) =>
+      char.charCodeAt(0) < 32 || char.charCodeAt(0) === 127
+    ) ||
     path.split("/").some((segment) => !segment || segment === "..")
   ) {
     return parseError(line, "Unsafe spec-local fixture path.");
@@ -48,7 +56,7 @@ function textBlock(
     );
   }
   const index = lines.findIndex(({ text }, index) =>
-    index > start && text === header
+    index > start && text.startsWith(header) && /^(`+|~+)$/.test(text)
   );
   const closing = lines[index];
   if (!closing) return parseError(opening, "Unclosed case fence.");
@@ -65,7 +73,25 @@ export function parseCase(
   constants: Constants,
   source: readonly string[],
 ): ConcreteCase {
-  const values = new Map<string, CaseCell>();
+  return namedCase(
+    lines,
+    heading,
+    signature,
+    source,
+    (_name, value, line) => parseCaseCell(value, line, constants),
+    (_name, value) => ({ kind: "value", value }),
+  );
+}
+
+export function namedCase<T>(
+  lines: SourceLine[],
+  heading: SourceLine,
+  signature: Signature,
+  source: readonly string[],
+  inlineCell: (name: string, value: string, line: SourceLine) => T,
+  fencedCell: (name: string, value: string, line: SourceLine) => T,
+): { line: number; args: T[]; expected: T } {
+  const values = new Map<string, T>();
   for (let index = 0; index < lines.length; index++) {
     const line = lines[index];
     if (!line) continue;
@@ -76,33 +102,46 @@ export function parseCase(
       return parseError(line, "Expected a unique named case value.");
     }
     const inline = [rest.slice(1), ...extra].join(TICK).trim();
-    if (inline) values.set(name, cell(inline, line, constants));
+    if (inline) values.set(name, inlineCell(name, inline, line));
     else {
       const block = textBlock(lines, index + 1, source);
-      values.set(name, { kind: "value", value: block.value });
+      values.set(name, fencedCell(name, block.value, line));
       index = block.next;
     }
   }
   const names = signature.parameters.map(({ name }) => name);
   const expected = values.get("returns");
-  if (!expected || values.size !== names.length + 1) {
+  if (expected === undefined || values.size !== names.length + 1) {
     return parseError(heading, "Expected case arguments and returns.");
   }
-  const args = names.map((name) =>
-    values.get(name) ?? parseError(heading, `Case needs ${name}.`)
-  );
+  const args = names.map((name) => {
+    const value = values.get(name);
+    return value === undefined
+      ? parseError(heading, `Case needs ${name}.`)
+      : value;
+  });
   return { line: heading.line, args, expected };
 }
 
-async function resolve(
+export async function readFixtureBytes(
   path: string,
-  input: CaseCell,
+  name: string,
   line: number,
-): Promise<Value> {
-  if (input.kind === "value") return input.value;
+): Promise<Uint8Array> {
   const { parent } = modulePaths(path);
   const root = await Deno.realPath(parent || ".");
-  const file = await Deno.realPath(`${parent}${input.path}`);
+  const file = await Deno.realPath(`${parent}${name}`).catch(
+    (error: unknown) => {
+      if (error instanceof Deno.errors.NotFound) {
+        throw new VerificationError(
+          "scenario",
+          "Fixture file was not found.",
+          line,
+        );
+      }
+      throw error;
+    },
+  );
   const separator = Deno.build.os === "windows" ? "\\" : "/";
   const prefix = root.endsWith(separator) ? root : root + separator;
   if (!file.startsWith(prefix) || !(await Deno.stat(file)).isFile) {
@@ -113,13 +152,29 @@ async function resolve(
     );
   }
   try {
-    return new TextDecoder("utf-8", { fatal: true }).decode(
-      await Deno.readFile(file),
-    );
+    return await Deno.readFile(file);
   } catch {
     throw new VerificationError(
       "scenario",
-      "Expected a readable UTF-8 text fixture.",
+      "Expected a readable fixture file.",
+      line,
+    );
+  }
+}
+
+async function resolve(
+  path: string,
+  input: CaseCell,
+  line: number,
+): Promise<Value> {
+  if (input.kind === "value") return input.value;
+  const bytes = await readFixtureBytes(path, input.path, line);
+  try {
+    return new TextDecoder("utf-8", { fatal: true }).decode(bytes);
+  } catch {
+    throw new VerificationError(
+      "scenario",
+      "Expected a UTF-8 text fixture.",
       line,
     );
   }
@@ -145,6 +200,7 @@ export function resolveCases(
     );
     return {
       line: example.line,
+      seed: example.seed,
       args,
       expected: await resolve(path, example.expected, example.line),
     };

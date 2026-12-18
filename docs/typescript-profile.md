@@ -2,13 +2,15 @@
 
 **Status:** Draft for upstream review\
 **Profile ID:** `verifiedmark-ts/0.1`\
-**Core baseline:** [VerifiedMark Core 0.2](https://github.com/bradwestness/verifiedmark/blob/main/SPEC.md)
+**Core baseline:** [VerifiedMark Core 0.2](https://github.com/bradwestness/verifiedmark/blob/v0.2.0/SPEC.md)
 
 Pair `name.ts.v.md` with `name.ts` and `name.js.v.md` with `name.js`.
-A Behavior section binds one explicitly named ES module function. TypeScript
+A Behavior section declares every named runtime function export. TypeScript
 signatures name required parameters, their types, and the return type. Checked
 JavaScript supplies the same signature with `@param` and `@returns` JSDoc
-annotations. Both artifacts pass the host type checker.
+annotations. Both artifacts pass the host type checker. A function may be
+declared directly, initialized as a `const` arrow or function expression,
+or named by a local export list using its declared name.
 
 ## Proof subset
 
@@ -17,55 +19,141 @@ finite string-literal unions. Branches use strict equality and inequality, finit
 connectives. Proofs cover all numbers, including NaN, infinities, and signed zero,
 and all strings. The verifier partitions each open domain at the compared
 literals and, for numeric ordering, at the intervening IEEE 754 intervals.
-Arithmetic,
-coercion, and narrowing casts require further profile rules.
+The portable spellings `f64`, `bool`, and `unit` map to `number`,
+`boolean`, and `void`. String contracts support emptiness, UTF-16 length
+comparisons to bounded integer literals, prefix, suffix, substring, and ASCII
+character classes. String proofs preserve individual UTF-16 code units, including
+unpaired surrogates. Arithmetic, coercion, and narrowing casts require further
+profile rules.
 
 A function can return scalar literals, its scalar arguments, or plain records
-of scalar literals. Named local helpers and named imports from paired sibling
+of scalar literals. Named local helpers and named imports from paired workspace
 modules can appear in tail-return position with argument references or
-literals. The call graph is finite and acyclic. Each sibling import resolves to
-one adjacent spec and its implementation. Both must be verified, and the
+literals. The call graph is finite and acyclic. Each import resolves to
+a specification paired with the referenced source. Both must be verified, and the
 caller must establish the callee's preconditions and respect its capability
 ceiling. `pure` allows no effect or record allocation. `alloc` additionally
 allows constructing a plain record. An ancestor `_directory.ts.v.md` can declare a ceiling. Descendants may inherit the ceiling or narrow it with supported Core permission directives. An optional `## Topology` Mermaid flowchart
 covers the reachable import graph using module basenames and exact effective
 capability sets. Scalar constants can appear in contracts and examples.
 Concrete cases accept inline values, fenced text, or spec-local UTF-8 text files.
+Tables support an optional seed, empty stdout for pure functions, and implicit
+unit returns. Directory and module `Overflow` directives participate in ceiling
+checks. Integer arithmetic requires a portable integer implementation model.
+
+## Portable integers, bytes, and records
+
+`int` and `i64` map to TypeScript `bigint`. Declare `type i32 = bigint` to
+distinguish the signed 32-bit domain. The profile checks typed inputs and
+returns against their signed widths. The `unbounded` mode permits mathematical
+integer intermediates. The `checked` mode proves intermediate range safety,
+including reachable guards, and checks signed division and remainder. In
+`bv` mode contracts use signed wraparound. Source arithmetic that may overflow
+uses an explicit `BigInt.asIntN` with the declared width. Fixed-width shifts
+check their counts. Reports serialize exact integer witnesses as decimal strings.
+
+`bytes` maps to an ordinary, non-shared, non-detached `Uint8Array` with
+intrinsic length and index behavior. Its contents remain stable during the
+verified call. Contracts support byte equality, `len`,
+`is_empty`, `load_u8`, and bounded `forall`. The source can use
+`BigInt(data.length)` and `BigInt(data[index])` with a literal index or a
+checked `Number` conversion. Tables and cases support byte literals and raw
+`@file(...)` fixtures. A fenced text case encodes its contents as UTF-8.
+Byte witnesses use lowercase hexadecimal.
+
+Named `readonly` records of integer and boolean fields can declare
+`## Invariants`. Input invariants are assumed and return invariants are
+proved. Record arguments are plain data values with stable own scalar fields.
+Getter properties and proxies are outside that domain. `Option<Record>` maps
+to `Record | null` on implementation returns. A present result must satisfy
+the record invariant, and a contract must guard `unwrap(result).field` by
+establishing that the result is present.
+
+The portable proof model supports acyclic same-profile calls with boolean,
+integer, and byte signatures. It proves each call's argument width and
+preconditions. Interface imports use the same snapshot binding and refinement
+rules as the scalar proof model.
 
 ## State machines
 
-A function-bound `#### State Machine` contains a fenced `stateDiagram-v2`.
+A function-bound `#### State Machine` or module-level `## State Machine`
+contains a fenced `stateDiagram-v2`. Use the `Verify` directive with a
+backtick-delimited function name to disambiguate a module-level diagram.
 The step function takes finite string-literal state and event parameters and
-returns a state string or the reserved string `"rejected"`. Labels match the
-declared variants exactly. Every listed transition must return its destination,
+returns a state string or the rejection string specified with `- Rejected:`.
+The default rejection string is `"rejected"`. An `Accepted` directive selects
+tagged records with a `kind` field and a destination `state` on the accepted
+variant. Labels match the declared variants exactly. Every listed transition must return its destination,
 and every omitted pair must return `"rejected"`. A start marker, when present,
 requires every declared state to be reachable. Every declared event appears
 on a transition. State and event unions provide the exhaustive input domain.
+A declared `Terminal check` is verified against the terminal markers for every
+state. Pure scalar `sequenceDiagram` checks call functions, check their returns,
+and carry a replay seed. A single unbound receiver addresses the local
+module. Use `participant Alias as workspace/module` to identify receivers
+across the verified module graph.
 
 ## Virtual HTTP and clock
 
 The scenario subset binds one async function with an ordinary string URL
 argument followed by two explicitly typed injected functions. Their profile
-type names are `Fetch` and `Clock`. The function reads an injected GET response
-and clock value and returns a plain record. Scenario modules declare
+type names are `Fetch` and `Clock`. The function reads an injected HTTP response
+and clock value and returns a scalar or plain record. Scenario modules declare
 `alloc`, `async`, `http`, and `clock`. Each scenario starts with a fresh
 virtual host.
 
-An HTTP setup clause declares a GET URL, status, and quoted text body using
-Core scenario syntax. Repeated setups for one URL form a queue. The Core UTC
-clock setup supplies epoch milliseconds to the injected clock. Invocation
-supplies the URL argument and the verifier binds the two injected arguments.
-A scenario can advance the clock between invocations and reuse its fixture queue.
-Assertions support exact return equality and HTTP call presence or absence.
-A call with no matching fixture fails. Scenario verdicts cover the concrete
-fixtures. The clock may advance between invocations.
+An HTTP setup clause declares a method, URL, status, and quoted text or raw
+byte body. Repeated setups for a method and URL form a queue. The UTC clock
+setup supplies epoch milliseconds to the injected clock. Invocation supplies
+the URL argument and the verifier binds both injected functions. A scenario can
+advance the clock between invocations. The virtual fetch accepts a string,
+`URL`, or `Request` as allowed by the source port. Native request normalization
+applies before fixture lookup. Assertions support exact return equality,
+substring checks on text returns, and HTTP call presence, absence, or exact
+request bytes. A request with no matching fixture fails.
+
+An alternative signature takes positional string, number, or boolean
+arguments followed by a `Host` parameter.
+Its methods cover `dbGet`, `dbSet`, `dbDelete`, `fsRead`, `fsWrite`,
+`fsDelete`, `write`, `random`, `now`, and `fetch`. Each method requires
+its corresponding capability. A run preserves storage between invocations,
+captures stdout for the current invocation, and uses its declared RNG seed.
+Simulation replay compares return values, stdout, and tracked resource usage.
+
+## Interfaces and imports
+
+An `## Interface` document has no paired implementation. Interface signatures
+use scalar and portable integer and byte types. `## Implements` proves permission and limit compatibility,
+exact signatures, interface postconditions, and that the implementation admits
+every input admitted by the interface. `## Bindings` chooses a concrete module
+for interface imports. Bindings link during verification in the temporary
+snapshot. Modules using bindings need their own production linking step.
+
+`## Imports` can declare workspace-confined TypeScript and checked JavaScript
+spec paths and further attenuate their permissions. Resolved artifacts must
+be regular files within the workspace. A foreign dependency requires a
+trusted passing report from the matching profile and the exact SHA-256 digest
+of the imported Markdown. Supply reports through
+`verify(paths, { foreignAttestations })` or `--attestations=FILE`. The
+attestation file is a JSON array of objects with a `spec` path relative to
+the current directory and a `report` object.
+
+An executable `.wasm` import additionally requires an import-free artifact
+with the exact digest in that same report's `extensions.artifact_digests`
+map. Keys are workspace-relative artifact paths. The foreign spec declares
+`pure`, an explicit overflow mode, and an unconditional result equality.
+The ABI supports `bool`, `i32`, and `i64` with ordinary WebAssembly function
+exports. The trusted producer's receipt is the evidence for the foreign
+implementation's guarantees.
 
 ## Fuzz, simulation, and native tests
 
-Fuzz blocks can exercise scalar integer and ASCII ranges with deterministic
-seeds. The endpoints are included and a failure records its seed. HTTP and clock
-simulations run in a fresh virtual host for every seed and replay the first run.
-The current subset uses fixed HTTP fixtures and an injected clock.
+Fuzz blocks can exercise integer, byte-length, and ASCII ranges with
+deterministic seeds. The endpoints are included and a failure records its
+seed. Simulations run in a fresh virtual host for every seed and replay the
+first run. Seed ranges extend to the signed 64-bit maximum. JSON reports
+preserve the exact integer token. In the programmatic report, wide seeds
+expose their decimal spelling through the `rawJSON` property.
 
 A TypeScript `## Tests` suite can declare private zero-argument `bool` or `unit`
 functions. The verifier type-checks and runs a snapshot without adding
@@ -73,7 +161,7 @@ production exports.
 
 ## Conformance
 
-A negative specimen may declare an expected post-parse stage and diagnostic substring. Such a specimen cannot be imported by a verified module.
+A negative specimen may declare an expected verification stage and diagnostic substring. Such a specimen cannot be imported by a verified module.
 
 Use the paired sources under `conformance/valid` and `conformance/invalid` for
 positive and negative implementation tests. A tool must fail closed on Core

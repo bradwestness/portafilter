@@ -20,6 +20,12 @@ deno task verify examples/retry/retry.ts.v.md --json
 deno task ci
 ```
 
+To install the CLI from JSR:
+
+```sh
+deno install --global --name portafilter --allow-read --allow-write --allow-run=deno,z3 jsr:@bradwestness/portafilter/cli
+```
+
 To install the development checkout as a local command:
 
 ```sh
@@ -28,7 +34,7 @@ portafilter verify examples
 ```
 
 The root module also exports `verify(paths)` for callers running in Deno.
-`@bradwestness/portafilter` is the intended package name.
+Use `deno add jsr:@bradwestness/portafilter` to add it to a Deno project.
 
 ## Hacker News case study
 
@@ -37,12 +43,16 @@ Run `deno task hn` to open the reader with deterministic sample data at [localho
 ## Verification
 
 Pair an ordinary `*.ts` or checked `*.js` module with its adjacent `*.ts.v.md`
-or `*.js.v.md` spec. Portafilter checks required scalar signatures, literal
-comparisons, named calls in a closed sibling graph, plain records, and concrete
-examples. It can also check an exhaustive Mermaid reducer and run deterministic
-HTTP and clock scenarios. See the [draft TypeScript profile](docs/typescript-profile.md)
-for the supported forms and the [retry example](examples/retry/retry.ts.v.md) for
-a minimal spec.
+or `*.js.v.md` spec. Portafilter proves contracts for named exports, including
+exact portable integers, byte sequences, and immutable record invariants.
+It checks closed call graphs and interface refinements, executes
+examples and fuzz properties, and verifies Mermaid reducers and sequences.
+Virtual host checks cover HTTP, clock, database, filesystem, stdout, and
+seeded randomness. Verified foreign links accept trusted receipts that bind
+WebAssembly artifacts to their portable contracts. See the
+[draft TypeScript profile](docs/typescript-profile.md) for the supported forms,
+the [retry example](examples/retry/retry.ts.v.md) for a minimal spec, and
+the [Core execution fixtures](conformance/valid/core/) for worked examples.
 
 ```sh
 deno task spec:check conformance/core-0.2.0/conformance/valid
@@ -56,6 +66,6 @@ gates run today. Verification reports conform to
 and identify the execution profile as partial.
 
 The package check validates a Deno install from the checkout and an offline npm
-tarball install. The npm executable uses Deno and Z3 on `PATH`. Run
-`deno task package:check --registries VERSION` to test a specific version after
-it is published to both registries.
+tarball install. Use `deno task package:check --jsr VERSION` to verify a release
+installed from JSR. Use `--registries VERSION` when the same version is
+available from both JSR and npm.

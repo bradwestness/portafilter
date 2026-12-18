@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+## [0.1.0] - 2026-12-18
+
+- Publish the Deno CLI and API to JSR and verify the public CLI installation
+  from the release workflow.
 - Add a draft VerifiedMark TypeScript profile with checked JavaScript, scalar
   signatures, closed calls and topology, exact numeric comparisons, constants,
   concrete cases, and declared negative verification specimens.
@@ -9,6 +13,28 @@
   against a deterministic GET queue and virtual clock.
 - Add the frozen Core 0.2.0 syntax fixtures, reference report validation, and a
   conformance matrix for the remaining execution gates.
+- Verify multiple named exports, scalar interfaces and refinement, same-profile
+  imports and bindings, and pure Mermaid interaction sequences.
+- Prove string predicates over JavaScript UTF-16 code units and check that
+  guarded result-field contracts never inspect a missing field on a reachable
+  path.
+- Support module-level state machines, terminal predicates, seeded replay
+  witnesses, and method- and body-aware virtual HTTP scenarios.
+- Prove exact portable integers, checked overflow, signed bit-vector operations,
+  and immutable scalar-record invariants. Verify byte bounds, bounded
+  quantifiers, and integer and byte interface contracts.
+- Execute raw binary table fixtures and deterministic integer and byte fuzzing.
+- Verify cross-module integer and byte calls, local export lists, function-valued
+  constants, and record invariants on present optional returns.
+- Check foreign dependency topology and trusted SHA-256 receipts. Link pure,
+  import-free Wasm functions with a matching spec and artifact digest.
+- Run cross-module scalar sequences and multi-argument virtual-host scenarios.
+  Normalize Fetch requests and support binary HTTP fixtures and exact 64-bit
+  simulation seeds.
+- Verify the Hacker News refresh decision over structured event facts and
+  exercise its URL-based request adapter.
+- Virtualize database, filesystem, stdout, and seeded randomness through injected
+  host methods. Support tagged accepted and rejected state-machine results.
 - Exercise local Deno and npm installations and add a public registry smoke workflow.
 
 - Add a Hacker News reader case study with live and offline fixture modes, verified HTTP response decisions, and tests for retries and out-of-order refreshes.

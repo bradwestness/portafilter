@@ -1,0 +1,33 @@
+name: Publish to JSR
+
+on:
+  release:
+    types: [published]
+
+permissions:
+  contents: read
+  id-token: write
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: denoland/setup-deno@v2
+        with:
+          deno-version: v2.9.9
+      - name: Check release tag against package version
+        run: |
+          portafilter_version="$(deno eval 'console.log(JSON.parse(Deno.readTextFileSync("deno.json")).version)')"
+          if [[ "$GITHUB_REF_NAME" != "v$portafilter_version" ]]; then
+            echo "::error::Expected release tag v$portafilter_version"
+            exit 1
+          fi
+      - name: Install Z3
+        run: sudo apt-get update && sudo apt-get install --no-install-recommends -y z3
+      - run: deno publish
+      - name: Verify the published CLI
+        run: deno task package:check --jsr "${GITHUB_REF_NAME#v}"

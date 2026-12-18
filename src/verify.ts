@@ -1,6 +1,12 @@
+import { type ForeignAttestation, indexAttestations } from "./attestations.ts";
+import { verifyIntegers } from "./integer/verify.ts";
 import { checkFuzz, fuzzInputs } from "./fuzz.ts";
-import { nativeSuite, validateNativeSuite } from "./native-tests.ts";
-import { parseCore } from "./core/document.ts";
+import {
+  type NativeSuite,
+  nativeSuite,
+  validateNativeSuite,
+} from "./native-tests.ts";
+import { failureSection, parseCore } from "./core/document.ts";
 import { resolveCases } from "./cases.ts";
 import {
   checkExamples,
@@ -9,16 +15,25 @@ import {
   prepareRunner,
 } from "./examples.ts";
 import { loadGraph, type Unit } from "./graph.ts";
-import { machineExamples } from "./machine.ts";
+import {
+  checkMachineTerminal,
+  machineExamples,
+  machineMatches,
+} from "./machine.ts";
 import {
   type Diagnostic,
   type Spec,
+  type SpecDocument,
   type Value,
   VerificationError,
 } from "./model.ts";
 import { prove } from "./proof.ts";
 import { runEffects } from "./scenarios.ts";
+import { readMarkdown } from "./read-spec.ts";
 import { readSpec } from "./workspace-spec.ts";
+import { parseFailureExpectation } from "./spec.ts";
+import { assertInterface } from "./interfaces.ts";
+import { checkSequences } from "./sequence.ts";
 import { collectSpecs, modulePaths } from "./workspace.ts";
 
 export interface VerificationReport {
@@ -40,6 +55,7 @@ export interface VerificationReport {
     core_baseline: "verifiedmark-core/0.2";
     core_conformance: "partial";
     scenarios_checked?: number;
+    sequences_checked?: number;
     expected_failures?: number;
     native_tests_checked?: number;
   };
@@ -60,16 +76,13 @@ async function verifyUnit(
     ...unit.spec.examples,
     ...await resolveCases(unit.path, unit.spec.cases),
   ];
-  const contents = exampleRunner(unit.spec.signature.name, unit.basename, [
+  const contents = exampleRunner(unit.spec.signature.name, unit.runnerModule, [
     ...examples,
     ...scenarios,
     ...fuzz,
   ]);
   const runner = await prepareRunner(temp, `checks-${index}`, contents);
 
-  const proof = await prove(unit);
-  report.summary.proofs_proved += proof.proved;
-  if (proof.failure) return proof.failure;
   const actual = await executeRunner<Value[]>(temp, runner);
   const examplesResult = checkExamples(
     unit.spec,
@@ -88,8 +101,11 @@ async function verifyUnit(
       scenarios,
       actual.slice(examples.length, examples.length + scenarios.length),
       "fsm",
+      machineMatches,
     );
     if (machine.failure) return machine.failure;
+    const terminal = await checkMachineTerminal(temp, index, unit);
+    if (terminal) return terminal;
     report.summary.state_machines_verified =
       (report.summary.state_machines_verified ?? 0) + 1;
   }
@@ -109,59 +125,220 @@ async function verifySpec(
   path: string,
   report: VerificationReport,
   checked: Set<string>,
+  reports: ReadonlyMap<string, unknown>,
 ): Promise<void> {
-  if (checked.has(path)) return;
+  const identity = await Deno.realPath(path).catch(() => path);
+  if (checked.has(identity)) return;
   let temp: string | undefined;
   let active = path;
   let target: string | undefined;
   let expected: Spec["expectFailure"];
   const start = report.diagnostics.length;
   try {
-    const markdown = await Deno.readTextFile(path);
+    const markdown = await readMarkdown(path);
+    const expectation = failureSection(markdown);
+    if (expectation) {
+      expected = parseFailureExpectation(
+        expectation.content,
+        expectation.heading,
+      );
+    }
     const core = parseCore(markdown);
     const suite = core.sections.includes("Tests")
       ? await nativeSuite(path, markdown, core)
       : undefined;
-    const spec = suite?.spec ?? await readSpec(path);
-    expected = spec.expectFailure;
+    const document: SpecDocument = suite
+      ? {
+        title: core.title,
+        kind: "Tests",
+        functions: [suite.spec],
+        sequences: [],
+        implements: [],
+        imports: [],
+        bindings: new Map(),
+      }
+      : await readSpec(path, markdown);
+    const spec = document.functions[0];
+    if (!spec) throw new VerificationError("parse", "Expected a function.");
     target = spec.signature.name;
-    temp = await Deno.makeTempDir({ prefix: "portafilter-" });
-    if (spec.scenarios.length || spec.simulations.length) {
-      await verifyEffects(temp, path, spec, report);
-      checked.add(path);
+    if (document.kind === "Interface") {
+      await assertInterface(path, document);
+      report.summary.specs_checked++;
+      checked.add(identity);
       return;
     }
-    const units = await loadGraph(path, temp, spec, suite?.source);
-    for (const [index, unit] of units.entries()) {
-      if (checked.has(unit.path)) continue;
-      active = unit.path;
-      target = unit.spec.signature.name;
-      report.summary.specs_checked++;
-      const native = !!suite && unit.path === path;
-      if (native && suite) validateNativeSuite(unit, suite);
-      const failure = await verifyUnit(temp, unit, index, report, native);
-      if (failure) {
-        report.diagnostics.push({ ...failure, spec: active, target });
-        return;
-      }
-      checked.add(unit.path);
+    temp = await Deno.makeTempDir({ prefix: "portafilter-" });
+    if (spec.integers) {
+      await verifyIntegerDocument(
+        temp,
+        path,
+        document,
+        report,
+        checked,
+        reports,
+      );
+      return;
     }
+    if (
+      document.functions.some((fn) =>
+        fn.scenarios.length || fn.simulations.length
+      )
+    ) {
+      validateEffectDocument(document);
+      await verifyEffects(temp, path, spec, report);
+      checked.add(identity);
+      return;
+    }
+    await verifyGraph(
+      temp,
+      path,
+      document,
+      suite,
+      report,
+      checked,
+      reports,
+      (unit) => {
+        active = unit.path;
+        target = unit.spec.signature.name;
+      },
+    );
   } catch (error) {
     const diagnostic = toDiagnostic(error);
     const isImplementation = diagnostic.stage === "check" ||
-      diagnostic.stage === "capabilities";
+      diagnostic.stage === "capabilities" || diagnostic.stage === "export";
+    const failedSpec = error instanceof VerificationError
+      ? error.spec ?? active
+      : active;
     report.diagnostics.push({
       ...diagnostic,
       message: temp
         ? diagnostic.message.replaceAll(temp, ".")
         : diagnostic.message,
-      spec: active,
-      file: isImplementation ? modulePaths(active).artifact : undefined,
-      target,
+      spec: failedSpec,
+      file: isImplementation ? modulePaths(failedSpec).artifact : undefined,
+      target: failedSpec === active ? target : undefined,
     });
   } finally {
     if (expected) matchExpected(report, start, expected, path);
     if (temp) await Deno.remove(temp, { recursive: true });
+  }
+}
+
+async function verifyIntegerDocument(
+  temp: string,
+  path: string,
+  document: SpecDocument,
+  report: VerificationReport,
+  checked: Set<string>,
+  reports: ReadonlyMap<string, unknown>,
+): Promise<void> {
+  const result = await verifyIntegers(temp, path, document, checked, reports);
+  report.summary.specs_checked += result.identities.length;
+  report.summary.proofs_proved += result.proved;
+  report.summary.examples_checked += result.examples;
+  if (result.fuzz) {
+    report.summary.fuzz_runs = (report.summary.fuzz_runs ?? 0) + result.fuzz;
+  }
+  if (result.failure) report.diagnostics.push(result.failure);
+  else for (const identity of result.identities) checked.add(identity);
+}
+
+function validateEffectDocument(document: SpecDocument): void {
+  if (
+    document.functions.length !== 1 || document.sequences.length ||
+    document.implements.length || document.imports.length ||
+    document.bindings.size
+  ) {
+    throw new VerificationError(
+      "capabilities",
+      "Effect modules support one function and its virtual host checks.",
+    );
+  }
+}
+
+async function verifyGraph(
+  temp: string,
+  path: string,
+  document: SpecDocument,
+  suite: NativeSuite | undefined,
+  report: VerificationReport,
+  checked: Set<string>,
+  reports: ReadonlyMap<string, unknown>,
+  activate: (unit: Unit) => void,
+): Promise<void> {
+  const units = (await loadGraph(path, temp, document, suite?.source, reports))
+    .filter((unit) => !checked.has(unit.identity));
+  report.summary.specs_checked += new Set(units.map(({ path }) => path)).size;
+  for (const unit of units) {
+    activate(unit);
+    if (suite && unit.path === path) validateNativeSuite(unit, suite);
+    const failure = await proveUnit(unit, report);
+    if (failure) {
+      report.diagnostics.push({
+        ...failure,
+        spec: unit.path,
+        target: failure.target ?? unit.spec.signature.name,
+      });
+      return;
+    }
+  }
+  for (const [index, unit] of units.entries()) {
+    activate(unit);
+    const failure = await verifyUnit(
+      temp,
+      unit,
+      index,
+      report,
+      !!suite && unit.path === path,
+    );
+    if (failure) {
+      report.diagnostics.push({
+        ...failure,
+        spec: unit.path,
+        target: failure.target ?? unit.spec.signature.name,
+      });
+      return;
+    }
+    if (units[index + 1]?.path === unit.path) continue;
+    const sequence = await checkSequences(
+      temp,
+      index,
+      unit,
+    );
+    if (sequence.failure) {
+      report.diagnostics.push({ ...sequence.failure, spec: unit.path });
+      return;
+    }
+    if (sequence.checked) {
+      report.extensions.sequences_checked =
+        (report.extensions.sequences_checked ?? 0) + sequence.checked;
+    }
+    checked.add(unit.identity);
+  }
+}
+
+async function proveUnit(
+  unit: Unit,
+  report: VerificationReport,
+): Promise<Diagnostic | undefined> {
+  const own = await prove(unit);
+  report.summary.proofs_proved += own.proved;
+  if (own.failure) return own.failure;
+
+  const proofs = [
+    ...unit.refinements.map((spec) => ({ unit, spec })),
+    ...unit.bindingProofs,
+  ];
+  for (const proof of proofs) {
+    const result = await prove({ ...proof.unit, spec: proof.spec });
+    report.summary.proofs_proved += result.proved;
+    if (result.failure) {
+      return {
+        ...result.failure,
+        target: proof.spec.signature.name,
+        message: `Interface refinement failed. ${result.failure.message}`,
+      };
+    }
   }
 }
 
@@ -232,9 +409,14 @@ function toDiagnostic(error: unknown): Diagnostic {
   };
 }
 
+export interface VerificationOptions {
+  foreignAttestations?: readonly ForeignAttestation[];
+}
+
 /** Verify specs discovered under the provided files or directories. */
 export async function verify(
   paths: readonly string[],
+  options: VerificationOptions = {},
 ): Promise<VerificationReport> {
   const report: VerificationReport = {
     schema_version: "verifiedmark-report/0.2",
@@ -264,8 +446,11 @@ export async function verify(
       message: "No .ts.v.md or .js.v.md specifications found.",
     });
   }
+  const reports = await indexAttestations(options.foreignAttestations ?? []);
   const checked = new Set<string>();
-  for (const path of [...specs].sort()) await verifySpec(path, report, checked);
+  for (const path of [...specs].sort()) {
+    await verifySpec(path, report, checked, reports);
+  }
   report.stage = report.diagnostics.at(0)?.stage ?? "ok";
   report.passed = report.diagnostics.length === 0;
   return report;

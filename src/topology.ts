@@ -1,4 +1,4 @@
-import type { Unit } from "./graph.ts";
+import { capabilities } from "./core/syntax.ts";
 import {
   type Capability,
   type TopologyEdge,
@@ -34,37 +34,46 @@ export function parseTopology(
     const identity = key(from, to);
     if (seen.has(identity)) return parseError(line, "Duplicate topology edge.");
     seen.add(identity);
-    const permissions = label.trim() === "pure"
-      ? []
-      : label.split(",").map((item) => item.trim());
-    if (
-      new Set(permissions).size !== permissions.length ||
-      permissions.some((item) =>
-        !["alloc", "async", "http", "clock"].includes(item)
-      )
-    ) {
-      return parseError(line, "Expected a supported capability set.");
+    const permissions = capabilities(label, line);
+    if (new Set(permissions).size !== permissions.length) {
+      return parseError(
+        line,
+        "Expected unique capabilities on a topology edge.",
+      );
     }
     return {
       from,
       to,
-      permissions: permissions as Capability[],
+      permissions,
       line: line.line,
     };
   });
 }
 
-function moduleName(unit: Unit): string {
-  return unit.basename.replace(/\.(?:ts|js)$/, "");
+export interface TopologyUnit {
+  path: string;
+  basename: string;
+  dependencies: ReadonlyMap<
+    string,
+    { unit: TopologyUnit; permissions: Capability[] }
+  >;
+  attestedDependencies?: TopologyUnit["dependencies"];
 }
 
-export function checkTopology(unit: Unit, declared: TopologyEdge[]): void {
-  const visited = new Set<Unit>();
-  const units = new Map<string, Unit>();
+function moduleName(unit: TopologyUnit): string {
+  return unit.basename.replace(/\.[^.]+$/, "");
+}
+
+export function checkTopology(
+  unit: TopologyUnit,
+  declared: TopologyEdge[],
+): void {
+  const visited = new Set<string>();
+  const units = new Map<string, TopologyUnit>();
   const actual = new Map<string, Capability[]>();
 
-  function walk(node: Unit): void {
-    if (visited.has(node)) return;
+  function walk(node: TopologyUnit): void {
+    if (visited.has(node.path)) return;
     const name = moduleName(node);
     if (units.has(name)) {
       throw new VerificationError(
@@ -73,9 +82,13 @@ export function checkTopology(unit: Unit, declared: TopologyEdge[]): void {
       );
     }
     units.set(name, node);
-    visited.add(node);
-    for (const child of node.dependencies.values()) {
-      actual.set(key(name, moduleName(child)), child.spec.permissions);
+    visited.add(node.path);
+    const edges = [
+      ...node.dependencies.values(),
+      ...node.attestedDependencies?.values() ?? [],
+    ];
+    for (const { unit: child, permissions } of edges) {
+      actual.set(key(name, moduleName(child)), permissions);
       walk(child);
     }
   }

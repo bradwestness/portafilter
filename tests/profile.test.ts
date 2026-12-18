@@ -87,7 +87,7 @@ Deno.test("scenarios bind a fresh deterministic GET and clock", async () => {
   }
 });
 
-Deno.test("unsupported Core operations never pass the host verifier", async () => {
+Deno.test("a frozen syntax fixture requires a paired executable artifact", async () => {
   const dir = await Deno.makeTempDir({ prefix: "portafilter-core-" });
   try {
     const path = `${dir}/bitwise.ts.v.md`;
@@ -97,7 +97,7 @@ Deno.test("unsupported Core operations never pass the host verifier", async () =
     );
     const report = await verify([path]);
     equal(report.passed, false);
-    equal(report.stage, "parse");
+    equal(report.stage, "dependencies");
   } finally {
     await Deno.remove(dir, { recursive: true });
   }

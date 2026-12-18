@@ -1,9 +1,14 @@
-import { VerificationError } from "../model.ts";
+import {
+  canonicalStages,
+  type Capability,
+  type SpecImport,
+  VerificationError,
+} from "../model.ts";
 
 const tick = String.fromCharCode(96);
 const name = /^[A-Za-z_][\w]*$/;
 const path = /^[A-Za-z0-9_-]+(?:\/[A-Za-z0-9_-]+)*$/;
-const kinds = new Set([
+const kinds = new Set<string>([
   "pure",
   "alloc",
   "io",
@@ -15,19 +20,7 @@ const kinds = new Set([
   "db",
   "net",
 ]);
-const stages = new Set([
-  "parse",
-  "dependencies",
-  "check",
-  "capabilities",
-  "export",
-  "proof",
-  "budget",
-  "scenario",
-  "simulate",
-  "coverage",
-  "mutation",
-]);
+const stages = new Set<string>(canonicalStages);
 
 export interface Line {
   text: string;
@@ -67,7 +60,12 @@ function balancedParts(content: string, line: Line): string[] {
 export function signature(
   line: Line,
   test: boolean,
-): { name: string; parameters: string[]; returns: string } {
+): {
+  name: string;
+  parameters: string[];
+  parameterTypes: string[];
+  returns: string;
+} {
   const [before, code, after, ...rest] = inline(line);
   const [, method, parameters, returns] =
     /^([A-Za-z_][\w]*)\((.*)\)\s*->\s*(.+)$/.exec(code ?? "") ?? [];
@@ -78,20 +76,26 @@ export function signature(
     return bad(line, "Malformed function signature.");
   }
   balancedParts(returns, line);
-  const params = balancedParts(parameters, line).map((parameter) => {
+  const entries = balancedParts(parameters, line).map((parameter) => {
     const [, id, type] = /^([A-Za-z_][\w]*)\s*:\s*(.+)$/.exec(parameter) ?? [];
     if (!id || !type || id === "result") {
       return bad(line, "Invalid or reserved parameter name.");
     }
-    return id;
+    return { id, type };
   });
+  const params = entries.map(({ id }) => id);
   if (new Set(params).size !== params.length) {
     return bad(line, "Duplicate parameter name.");
   }
   if (test && (params.length || (returns !== "bool" && returns !== "unit"))) {
     return bad(line, "Tests need a zero-argument bool or unit signature.");
   }
-  return { name: method, parameters: params, returns };
+  return {
+    name: method,
+    parameters: params,
+    parameterTypes: entries.map(({ type }) => type),
+    returns,
+  };
 }
 
 function resultIn(expression: string): boolean {
@@ -136,12 +140,21 @@ export function permissions(line: Line, used: Set<string>): void {
     (directive === "Allow" && used.has("Only"))
   ) return bad(line, "Conflicting permissions directives.");
   used.add(directive);
+  capabilities(list, line);
+}
+
+export function capabilities(list: string, line: Line): Capability[] {
   const capabilities = list.replaceAll(tick, "").split(",").map((part) =>
     part.trim()
   );
   if (capabilities.some((capability) => !kinds.has(capability))) {
-    return bad(line, "Unknown or empty capability.");
+    bad(line, "Unknown or empty capability.");
   }
+  if (capabilities.length === 1 && capabilities[0] === "pure") return [];
+  if (capabilities.includes("pure")) {
+    bad(line, "Pure represents an empty capability set.");
+  }
+  return capabilities as Capability[];
 }
 
 export function constant(line: Line, constants: Set<string>): void {
@@ -168,7 +181,7 @@ export function invariant(line: Line): void {
   }
 }
 
-export function binding(line: Line, bound: Set<string>): void {
+export function binding(line: Line, bound: Set<string>): [string, string] {
   const [prefix, target, separator, source, suffix] = inline(line);
   if (
     prefix !== "- " || !target || !source || !path.test(target) ||
@@ -177,10 +190,12 @@ export function binding(line: Line, bound: Set<string>): void {
     return bad(line, "Malformed binding.");
   }
   unique(bound, target, line);
+  return [target, source];
 }
 
 export function implementsRule(line: Line): void {
   const [prefix, impl, separator, target, suffix] = inline(line);
+  if (prefix === "- " && impl && path.test(impl) && separator === "") return;
   if (
     prefix !== "- " || !impl || !target || !name.test(impl) ||
     !path.test(target) ||
@@ -198,12 +213,28 @@ function safePath(value: string, parent: boolean): boolean {
     (parent || !value.split(/[\\/]/).includes(".."));
 }
 
-export function importRule(line: Line): void {
-  const [prefix, first, separator, second] = inline(line);
-  const source = separator === " from " ? second : first;
-  if (prefix !== "- " || !source || !safePath(source, true)) {
-    bad(line, "Unsafe or malformed import path.");
+export function importRule(line: Line): SpecImport {
+  const [prefix, first, separator, second, ...tail] = inline(line);
+  const named = separator === " from ";
+  const alias = named ? first : undefined;
+  const source = named ? second : first;
+  const [suffix, allowed, close, ...extra] = named
+    ? tail
+    : [separator, second, ...tail];
+  if (
+    prefix !== "- " || alias !== undefined && !name.test(alias) ||
+    !source || !safePath(source, true) ||
+    !(suffix === "" && allowed === undefined ||
+      suffix === " (allow: " && allowed && close === ")" && extra.length === 0)
+  ) {
+    return bad(line, "Unsafe or malformed import path or attenuation.");
   }
+  return {
+    path: source,
+    alias,
+    allow: allowed ? capabilities(allowed, line) : undefined,
+    line: line.line,
+  };
 }
 
 export function files(line: Line): void {
