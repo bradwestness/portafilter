@@ -1,6 +1,7 @@
 import { body } from "./lower-expression.ts";
 import {
   importBindings,
+  jsSignature,
   localFunctionExports,
   namedFunction,
   type StaticFunction,
@@ -13,6 +14,10 @@ export const pluginName = "portafilter-integer";
 
 type Location = { range: Deno.lint.Range };
 type Function = StaticFunction;
+const portableDocTypes = new Map([
+  ["bigint", "i64"],
+  ["boolean", "boolean"],
+]);
 
 export interface IntegerFunction {
   signature: Signature;
@@ -65,10 +70,40 @@ function type(
   );
 }
 
-function declaration(
+function tsSignature(
   name: string,
   fn: Function,
   aliases: Set<string>,
+): Signature {
+  return {
+    name,
+    parameters: fn.params.map((parameter) => {
+      if (parameter.type !== "Identifier" || parameter.optional) {
+        return unsupported(
+          parameter,
+          "Expected a required named integer parameter.",
+        );
+      }
+      return {
+        name: parameter.name,
+        type: type(
+          parameter.typeAnnotation?.typeAnnotation,
+          aliases,
+          parameter,
+        ),
+      };
+    }),
+    returns: type(fn.returnType?.typeAnnotation, aliases, fn),
+  };
+}
+
+function declaration(
+  program: Deno.lint.Program,
+  statement: Deno.lint.Statement,
+  name: string,
+  fn: Function,
+  aliases: Set<string>,
+  js: boolean,
 ): IntegerFunction {
   if (
     ["BigInt", "Number", "Uint8Array"].includes(name) ||
@@ -77,28 +112,22 @@ function declaration(
   ) {
     return unsupported(fn, "Expected a named synchronous integer function.");
   }
-  const parameters = fn.params.map((parameter) => {
-    if (
-      parameter.type !== "Identifier" || parameter.optional ||
-      ["BigInt", "Number", "Uint8Array"].includes(parameter.name)
-    ) {
-      return unsupported(
-        parameter,
-        "Expected a required named integer parameter.",
-      );
-    }
-    return {
-      name: parameter.name,
-      type: type(parameter.typeAnnotation?.typeAnnotation, aliases, parameter),
-    };
-  });
+  const signature = js
+    ? jsSignature(program, statement, name, fn, portableDocTypes)
+    : tsSignature(name, fn, aliases);
+  if (
+    signature.parameters.some(({ name }) =>
+      ["BigInt", "Number", "Uint8Array"].includes(name)
+    )
+  ) {
+    return unsupported(
+      fn,
+      "Parameters cannot shadow portable runtime intrinsics.",
+    );
+  }
   return {
-    signature: {
-      name,
-      parameters,
-      returns: type(fn.returnType?.typeAnnotation, aliases, fn),
-    },
-    body: body(fn, new Set(parameters.map(({ name }) => name))),
+    signature,
+    body: body(fn, new Set(signature.parameters.map(({ name }) => name))),
   };
 }
 
@@ -173,7 +202,7 @@ function namedRecord(
   return [name, Object.fromEntries(fields)];
 }
 
-function lower(program: Deno.lint.Program): IntegerModule {
+function lower(program: Deno.lint.Program, js: boolean): IntegerModule {
   const directive = program.comments.find((comment) =>
     /^\s*\/\s*<(?:reference|amd-)|@(?:ts-(?:nocheck|ignore|expect-error|types|self-types)|deno-types)\b/i
       .test(comment.value)
@@ -215,7 +244,9 @@ function lower(program: Deno.lint.Program): IntegerModule {
         "Integer sources support named function exports and portable bigint aliases.",
       );
     }
-    functions.push(declaration(item.name, item.fn, types));
+    functions.push(
+      declaration(program, statement, item.name, item.fn, types, js),
+    );
   }
   return { functions, imports, records: Object.fromEntries(records) };
 }
@@ -230,7 +261,9 @@ const plugin: Deno.lint.Plugin = {
             try {
               context.report({
                 node,
-                message: JSON.stringify({ integers: lower(node) }),
+                message: JSON.stringify({
+                  integers: lower(node, context.filename.endsWith(".js")),
+                }),
               });
             } catch (error) {
               if (!(error instanceof Unsupported)) throw error;
