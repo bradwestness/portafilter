@@ -1,3 +1,5 @@
+[![Portafilter Logo](https://raw.githubusercontent.com/bradwestness/portafilter/main/assets/icon.png)](https://portafilter.westness.cc/)
+
 # Portafilter
 
 [Project site](https://portafilter.westness.cc/) ·

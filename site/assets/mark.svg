@@ -1,7 +1,48 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 48">
-  <rect width="48" height="48" rx="12" fill="#873b2a" />
-  <path
-    d="M13 39h22M17 33a4 4 0 0 1-4-4v-8h16v8a4 4 0 0 1-4 4m4-11h2a3 3 0 0 1 0 6h-2m-12-12v-3m4 3v-3m4 3v-3"
-    fill="none" stroke="#fff5e7" stroke-width="2" stroke-linecap="round"
-    stroke-linejoin="round" />
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" role="img" aria-label="Portafilter Emblem">
+  <defs>
+    <linearGradient id="pfBg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#2e2018"/>
+      <stop offset="100%" stop-color="#19100b"/>
+    </linearGradient>
+    <linearGradient id="pfCopper" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#f0b76d"/>
+      <stop offset="50%" stop-color="#c27442"/>
+      <stop offset="100%" stop-color="#7c3525"/>
+    </linearGradient>
+    <linearGradient id="pfSteel" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#fff6e9"/>
+      <stop offset="100%" stop-color="#cfc0ae"/>
+    </linearGradient>
+    <linearGradient id="pfHandle" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#b25336"/>
+      <stop offset="100%" stop-color="#6c2c1d"/>
+    </linearGradient>
+  </defs>
+
+  <rect x="8" y="8" width="240" height="240" rx="46" fill="url(#pfBg)" stroke="url(#pfCopper)" stroke-width="6"/>
+  <rect x="19" y="19" width="218" height="218" rx="37" fill="none" stroke="url(#pfCopper)" stroke-opacity="0.65" stroke-width="2.5"/>
+
+  <!-- 45-degree portafilter silhouette -->
+  <g transform="translate(106 106) rotate(45)">
+    <!-- Locking lugs -->
+    <rect x="-18" y="-70" width="36" height="18" rx="6" fill="url(#pfSteel)"/>
+    <rect x="-18" y="52" width="36" height="18" rx="6" fill="url(#pfSteel)"/>
+
+    <!-- Handle stem & collar -->
+    <rect x="52" y="-11" width="18" height="22" rx="3" fill="url(#pfSteel)"/>
+    <rect x="66" y="-16" width="11" height="32" rx="4" fill="#fff6e9"/>
+
+    <!-- Tapered handle -->
+    <path d="M79 -14 L144 -20 A20 20 0 0 1 144 20 L79 14 Z" fill="url(#pfHandle)"/>
+
+    <!-- Circular basket rim -->
+    <circle cx="0" cy="0" r="58" fill="url(#pfSteel)"/>
+    <circle cx="0" cy="0" r="46" fill="#231711"/>
+    <circle cx="0" cy="0" r="41" fill="#873b2a"/>
+    <circle cx="0" cy="0" r="33" fill="none" stroke="#f0b35e" stroke-width="4.5"/>
+  </g>
+
+  <!-- Upright checkmark inside basket -->
+  <path d="M89 107 L101 119 L124 95"
+        fill="none" stroke="#f0b35e" stroke-width="9.5" stroke-linecap="round" stroke-linejoin="round"/>
 </svg>
