@@ -288,6 +288,10 @@ h2 {
 .footer p {
   margin: 0;
 }
+.footer div {
+  flex-wrap: wrap;
+  row-gap: 0.65rem;
+}
 
 @media (max-width: 54rem) {
   .wrap {

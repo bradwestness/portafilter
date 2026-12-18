@@ -1,6 +1,7 @@
 # Portafilter
 
-[portafilter.westness.cc](https://portafilter.westness.cc/)
+[Project site](https://portafilter.westness.cc/) ·
+[Documentation wiki](https://github.com/bradwestness/portafilter/wiki)
 
 Portafilter checks TypeScript modules against adjacent VerifiedMark Markdown
 specs. It uses Deno's TypeScript syntax tree to check the implementation, Z3 to
