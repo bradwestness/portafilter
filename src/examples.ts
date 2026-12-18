@@ -23,6 +23,11 @@ export function equals(actual: Value, expected: Value): boolean {
     );
 }
 
+const ansiColor = new RegExp(
+  String.fromCharCode(27) + String.raw`\[[0-9;]*m`,
+  "g",
+);
+
 const flags = ["--no-config", "--no-npm", "--no-remote"];
 
 export async function checkSnapshot(temp: string, path: string): Promise<void> {
@@ -39,7 +44,7 @@ export async function checkSnapshot(temp: string, path: string): Promise<void> {
   if (!checked.success) {
     throw new VerificationError(
       "check",
-      checked.stderr.replaceAll(temp, ".").trim() ||
+      checked.stderr.replace(ansiColor, "").replaceAll(temp, ".").trim() ||
         "Deno could not type-check the snapshot.",
     );
   }
