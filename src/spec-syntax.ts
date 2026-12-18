@@ -1,6 +1,8 @@
 import { and, not } from "./condition.ts";
 import {
+  type Comparison,
   type Condition,
+  type Parameter,
   type Reference,
   type Scalar,
   type Value,
@@ -8,14 +10,19 @@ import {
 } from "./model.ts";
 
 const TOKEN =
-  /\s*(==|!=|"(?:[^"\\]|\\.)*"|-?(?:0|[1-9]\d*)(?:\.\d+)?(?:[eE][+-]?\d+)?|[A-Za-z_$][\w$]*|[().:{},])/y;
+  /\s*(==|!=|<=|>=|<|>|"(?:[^"\\]|\\.)*"|-?(?:0|[1-9]\d*)(?:\.\d+)?(?:[eE][+-]?\d+)?|[A-Za-z_$][\w$]*|[().:{},])/y;
 const NAME = /^[A-Za-z_$][\w$]*$/;
+export type Constants = ReadonlyMap<string, Scalar>;
 
 class Tokens {
   #offset = 0;
   #token: string | undefined;
 
-  constructor(private readonly text: string, private readonly line: number) {
+  constructor(
+    private readonly text: string,
+    private readonly line: number,
+    readonly constants?: Constants,
+  ) {
     this.#advance();
   }
 
@@ -61,9 +68,16 @@ class Tokens {
 
 function scalar(tokens: Tokens): Scalar {
   const literal = tokens.next();
+  const constant = tokens.constants?.get(literal);
+  if (constant !== undefined) return constant;
+  if (/^-?\d/.test(literal)) {
+    const value = Number(literal);
+    if (Number.isFinite(value)) return value;
+    tokens.fail("Expected a finite number literal.");
+  }
   if (literal === "true" || literal === "false") return literal === "true";
   if (!literal.startsWith('"')) {
-    tokens.fail("Expected a string or boolean literal.");
+    tokens.fail("Expected a scalar literal or declared constant.");
   }
   try {
     return JSON.parse(literal) as string;
@@ -72,22 +86,15 @@ function scalar(tokens: Tokens): Scalar {
   }
 }
 
-function number(tokens: Tokens): number {
-  const literal = tokens.next();
-  const value = Number(literal);
-  if (!/^-?\d/.test(literal) || !Number.isFinite(value)) {
-    tokens.fail("Expected a finite number literal.");
-  }
-  return value;
-}
-
 function reference(
   tokens: Tokens,
-  parameter: string,
+  parameters: readonly Parameter[],
   allowResult: boolean,
 ): Reference {
   const name = tokens.next();
-  if (name === parameter) return { kind: "input" };
+  if (parameters.some((parameter) => parameter.name === name)) {
+    return { kind: "input", name };
+  }
   if (name !== "result" || !allowResult) {
     tokens.fail(`Unexpected reference ${name}.`);
   }
@@ -99,59 +106,68 @@ function reference(
 
 function comparison(
   tokens: Tokens,
-  parameter: string,
+  parameters: readonly Parameter[],
   allowResult: boolean,
 ): Condition {
-  const target = reference(tokens, parameter, allowResult);
+  const target = reference(tokens, parameters, allowResult);
   const operator = tokens.next();
-  if (operator !== "==" && operator !== "!=") tokens.fail("Expected == or !=.");
+  const operations = new Map<string, Comparison>([
+    ["==", "eq"],
+    ["!=", "ne"],
+    ["<", "lt"],
+    ["<=", "le"],
+    [">", "gt"],
+    [">=", "ge"],
+  ]);
+  const operation = operations.get(operator);
+  if (!operation) tokens.fail("Expected a comparison operator.");
   return {
     kind: "compare",
     reference: target,
-    operator: operator === "==" ? "eq" : "ne",
-    value: target.kind === "input" ? number(tokens) : scalar(tokens),
+    operator: operation,
+    value: scalar(tokens),
   };
 }
 
 function atom(
   tokens: Tokens,
-  parameter: string,
+  parameters: readonly Parameter[],
   allowResult: boolean,
 ): Condition {
   if (tokens.take("(")) {
-    const inner = disjunction(tokens, parameter, allowResult);
+    const inner = disjunction(tokens, parameters, allowResult);
     tokens.expect(")");
     return inner;
   }
-  if (tokens.take("not")) return not(atom(tokens, parameter, allowResult));
+  if (tokens.take("not")) return not(atom(tokens, parameters, allowResult));
   if (tokens.take("true")) return { kind: "constant", value: true };
   if (tokens.take("false")) return { kind: "constant", value: false };
-  return comparison(tokens, parameter, allowResult);
+  return comparison(tokens, parameters, allowResult);
 }
 
 function conjunction(
   tokens: Tokens,
-  parameter: string,
+  parameters: readonly Parameter[],
   allowResult: boolean,
 ): Condition {
-  let result = atom(tokens, parameter, allowResult);
+  let result = atom(tokens, parameters, allowResult);
   while (tokens.take("and")) {
-    result = and(result, atom(tokens, parameter, allowResult));
+    result = and(result, atom(tokens, parameters, allowResult));
   }
   return result;
 }
 
 function disjunction(
   tokens: Tokens,
-  parameter: string,
+  parameters: readonly Parameter[],
   allowResult: boolean,
 ): Condition {
-  let result = conjunction(tokens, parameter, allowResult);
+  let result = conjunction(tokens, parameters, allowResult);
   while (tokens.take("or")) {
     result = {
       kind: "or",
       left: result,
-      right: conjunction(tokens, parameter, allowResult),
+      right: conjunction(tokens, parameters, allowResult),
     };
   }
   return result;
@@ -159,19 +175,24 @@ function disjunction(
 
 export function parseCondition(
   text: string,
-  parameter: string,
+  parameters: readonly Parameter[],
   allowResult: boolean,
   line: number,
+  constants?: Constants,
 ): Condition {
-  const tokens = new Tokens(text, line);
-  const result = disjunction(tokens, parameter, allowResult);
+  const tokens = new Tokens(text, line, constants);
+  const result = disjunction(tokens, parameters, allowResult);
   tokens.finish();
   return result;
 }
 
-export function parseInput(text: string, line: number): number {
-  const tokens = new Tokens(text, line);
-  const result = number(tokens);
+export function parseInput(
+  text: string,
+  line: number,
+  constants?: Constants,
+): Scalar {
+  const tokens = new Tokens(text, line, constants);
+  const result = scalar(tokens);
   tokens.finish();
   return result;
 }
@@ -194,9 +215,17 @@ function record(tokens: Tokens): Value {
   return Object.fromEntries(fields);
 }
 
-export function parseValue(text: string, line: number): Value {
-  const tokens = new Tokens(text, line);
-  const value = tokens.take("{") ? record(tokens) : scalar(tokens);
+export function parseValue(
+  text: string,
+  line: number,
+  constants?: Constants,
+): Value {
+  const tokens = new Tokens(text, line, constants);
+  const value = tokens.take("{")
+    ? record(tokens)
+    : tokens.take("unit")
+    ? null
+    : scalar(tokens);
   tokens.finish();
   return value;
 }

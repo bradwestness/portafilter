@@ -1,0 +1,12 @@
+{
+  "schema_version": "verifiedmark-report/0.2",
+  "passed": false,
+  "stage": "proof",
+  "witness": { "kind": "smt", "inputs": { "x": 1 } },
+  "diagnostics": [
+    {
+      "stage": "proof",
+      "message": "Top-level witness is forbidden in v0.2; place witness on diagnostics[]."
+    }
+  ]
+}

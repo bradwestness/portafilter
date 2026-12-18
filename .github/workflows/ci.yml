@@ -25,3 +25,10 @@ jobs:
         run: sudo apt-get update && sudo apt-get install --no-install-recommends -y z3
       - run: deno task ci
       - run: deno publish --dry-run
+      - name: Check out the frozen VerifiedMark reference
+        uses: actions/checkout@v4
+        with:
+          repository: bradwestness/verifiedmark
+          path: .verifiedmark-reference
+          ref: v0.2.0
+      - run: deno task conformance:reports .verifiedmark-reference

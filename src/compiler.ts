@@ -1,4 +1,4 @@
-import { type Implementation, VerificationError } from "./model.ts";
+import { type Module, type Signature, VerificationError } from "./model.ts";
 import { run } from "./process.ts";
 
 interface LowerDiagnostic {
@@ -29,11 +29,20 @@ function lintPayload(stdout: string): LintOutput {
   );
 }
 
-export async function loadImplementation(
+interface Payload {
+  module?: Module;
+  signature?: Signature;
+  unsupported?: string;
+}
+
+async function lower(
   temp: string,
   sourcePath: string,
-): Promise<Implementation> {
-  const plugin = new URL("./lower.ts", import.meta.url).href;
+  effects: boolean,
+): Promise<Payload> {
+  const plugin = effects
+    ? new URL("./lower-effects.ts", import.meta.url).href
+    : new URL("./lower.ts", import.meta.url).href;
   const config = `${temp}/lower.json`;
   await Deno.writeTextFile(
     config,
@@ -66,27 +75,54 @@ export async function loadImplementation(
       firstError.message.replaceAll(sourcePath, "implementation"),
     );
   }
-  const lowering = result.diagnostics.find(({ code }) =>
-    code === "portafilter/lower"
+  const code = effects ? "portafilter-effects/lower" : "portafilter/lower";
+  const reports = result.diagnostics.filter((diagnostic) =>
+    diagnostic.code === code
   );
-  if (!lowering) {
+  const payloads = reports.map((diagnostic) => ({
+    payload: JSON.parse(diagnostic.message) as Payload,
+    start: diagnostic.range.start,
+  }));
+  const failure = payloads.find(({ payload }) => payload.unsupported);
+  if (failure) {
+    throw new VerificationError(
+      "capabilities",
+      failure.payload.unsupported ?? "Unsupported implementation.",
+      failure.start.line,
+      failure.start.col + 1,
+    );
+  }
+  const lowered = payloads[0]?.payload;
+  if (!lowered) {
     throw new VerificationError(
       "tool",
       output.stderr.trim() || "Deno did not lower the implementation.",
     );
   }
-  const payload = JSON.parse(lowering.message) as {
-    implementation?: Implementation;
-    unsupported?: string;
-  };
-  if (!payload.implementation) {
-    const { line, col } = lowering.range.start;
+  return lowered;
+}
+
+export async function loadImplementation(
+  temp: string,
+  path: string,
+): Promise<Module> {
+  const result = await lower(temp, path, false);
+  if (!result.module) {
+    throw new VerificationError("tool", "Deno did not return a pure module.");
+  }
+  return result.module;
+}
+
+export async function loadScenarioImplementation(
+  temp: string,
+  path: string,
+): Promise<Signature> {
+  const result = await lower(temp, path, true);
+  if (!result.signature) {
     throw new VerificationError(
-      "capabilities",
-      payload.unsupported ?? "Unsupported implementation.",
-      line,
-      col + 1,
+      "tool",
+      "Deno did not return a scenario signature.",
     );
   }
-  return payload.implementation;
+  return result.signature;
 }

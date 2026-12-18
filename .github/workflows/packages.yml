@@ -1,0 +1,37 @@
+name: Package installations
+
+on:
+  pull_request:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Exact version already published to both registries
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: packages-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  install:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: denoland/setup-deno@v2
+        with:
+          deno-version: v2.9.9
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - run: sudo apt-get update && sudo apt-get install --no-install-recommends -y z3
+      - if: github.event_name == 'pull_request'
+        run: deno task package:check
+      - if: github.event_name == 'workflow_dispatch'
+        env:
+          PORTAFILTER_RELEASE_VERSION: ${{ inputs.version }}
+        run: deno task package:check --registries "$PORTAFILTER_RELEASE_VERSION"

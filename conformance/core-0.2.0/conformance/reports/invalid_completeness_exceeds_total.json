@@ -1,0 +1,10 @@
+{
+  "schema_version": "verifiedmark-report/0.2",
+  "passed": true,
+  "stage": "ok",
+  "summary": {
+    "specs_checked": 1,
+    "branch_coverage": { "count": 11, "total": 10 }
+  },
+  "diagnostics": []
+}

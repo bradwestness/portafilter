@@ -1,17 +1,29 @@
-import { loadImplementation } from "./compiler.ts";
-import { checkExamples, runExamples } from "./examples.ts";
+import { checkFuzz, fuzzInputs } from "./fuzz.ts";
+import { nativeSuite, validateNativeSuite } from "./native-tests.ts";
+import { parseCore } from "./core/document.ts";
+import { resolveCases } from "./cases.ts";
+import {
+  checkExamples,
+  exampleRunner,
+  executeRunner,
+  prepareRunner,
+} from "./examples.ts";
+import { loadGraph, type Unit } from "./graph.ts";
+import { machineExamples } from "./machine.ts";
 import {
   type Diagnostic,
-  type Implementation,
   type Spec,
+  type Value,
   VerificationError,
 } from "./model.ts";
 import { prove } from "./proof.ts";
-import { parseSpec } from "./spec.ts";
-import { collectSpecs, specSuffix } from "./workspace.ts";
+import { runEffects } from "./scenarios.ts";
+import { readSpec } from "./workspace-spec.ts";
+import { collectSpecs, modulePaths } from "./workspace.ts";
 
 export interface VerificationReport {
   schema_version: "verifiedmark-report/0.2";
+  profile: "verifiedmark-ts/0.1";
   tool: { name: "portafilter"; version: string };
   passed: boolean;
   stage: Diagnostic["stage"] | "ok";
@@ -19,71 +31,120 @@ export interface VerificationReport {
     specs_checked: number;
     proofs_proved: number;
     examples_checked: number;
+    state_machines_verified?: number;
+    fuzz_runs?: number;
+    simulations_run?: number;
   };
   diagnostics: Diagnostic[];
+  extensions: {
+    core_baseline: "verifiedmark-core/0.2";
+    core_conformance: "partial";
+    scenarios_checked?: number;
+    expected_failures?: number;
+    native_tests_checked?: number;
+  };
 }
 
 const version = "0.1.0";
 
-function validateSignature(spec: Spec, implementation: Implementation): void {
-  const expected = spec.signature;
-  const actual = implementation.signature;
-  if (
-    expected.name !== actual.name || expected.parameter !== actual.parameter ||
-    expected.returns !== actual.returns
-  ) {
-    throw new VerificationError(
-      "check",
-      "The spec signature must match the named export.",
-    );
-  }
-}
+async function verifyUnit(
+  temp: string,
+  unit: Unit,
+  index: number,
+  report: VerificationReport,
+  native = false,
+): Promise<Diagnostic | undefined> {
+  const scenarios = machineExamples(unit);
+  const fuzz = fuzzInputs(unit.spec.fuzz);
+  const examples = [
+    ...unit.spec.examples,
+    ...await resolveCases(unit.path, unit.spec.cases),
+  ];
+  const contents = exampleRunner(unit.spec.signature.name, unit.basename, [
+    ...examples,
+    ...scenarios,
+    ...fuzz,
+  ]);
+  const runner = await prepareRunner(temp, `checks-${index}`, contents);
 
-function validatePermissions(spec: Spec, implementation: Implementation): void {
-  if (
-    spec.permission === "pure" &&
-    [
-      implementation.otherwise,
-      ...implementation.cases.map(({ value }) => value),
-    ]
-      .some((value) => typeof value === "object")
-  ) {
-    throw new VerificationError(
-      "capabilities",
-      "Constructing a record requires the alloc capability.",
+  const proof = await prove(unit);
+  report.summary.proofs_proved += proof.proved;
+  if (proof.failure) return proof.failure;
+  const actual = await executeRunner<Value[]>(temp, runner);
+  const examplesResult = checkExamples(
+    unit.spec,
+    examples,
+    actual.slice(0, examples.length),
+    "example",
+  );
+  if (native) {
+    report.extensions.native_tests_checked =
+      (report.extensions.native_tests_checked ?? 0) + examplesResult.checked;
+  } else report.summary.examples_checked += examplesResult.checked;
+  if (examplesResult.failure) return examplesResult.failure;
+  if (scenarios.length) {
+    const machine = checkExamples(
+      unit.spec,
+      scenarios,
+      actual.slice(examples.length, examples.length + scenarios.length),
+      "fsm",
     );
+    if (machine.failure) return machine.failure;
+    report.summary.state_machines_verified =
+      (report.summary.state_machines_verified ?? 0) + 1;
+  }
+  if (fuzz.length) {
+    const result = checkFuzz(
+      unit.spec.signature,
+      unit.spec.given,
+      fuzz,
+      actual.slice(examples.length + scenarios.length),
+    );
+    report.summary.fuzz_runs = (report.summary.fuzz_runs ?? 0) + result.checked;
+    return result.failure;
   }
 }
 
 async function verifySpec(
   path: string,
   report: VerificationReport,
+  checked: Set<string>,
 ): Promise<void> {
-  const implementationPath = path.slice(0, -".v.md".length);
+  if (checked.has(path)) return;
   let temp: string | undefined;
+  let active = path;
   let target: string | undefined;
+  let expected: Spec["expectFailure"];
+  const start = report.diagnostics.length;
   try {
-    const spec = parseSpec(await Deno.readTextFile(path));
+    const markdown = await Deno.readTextFile(path);
+    const core = parseCore(markdown);
+    const suite = core.sections.includes("Tests")
+      ? await nativeSuite(path, markdown, core)
+      : undefined;
+    const spec = suite?.spec ?? await readSpec(path);
+    expected = spec.expectFailure;
     target = spec.signature.name;
-    const source = await Deno.readTextFile(implementationPath);
     temp = await Deno.makeTempDir({ prefix: "portafilter-" });
-    const snapshot = `${temp}/implementation.ts`;
-    await Deno.writeTextFile(snapshot, source);
-
-    const implementation = await loadImplementation(temp, snapshot);
-    validateSignature(spec, implementation);
-    validatePermissions(spec, implementation);
-    const actual = await runExamples(temp, spec);
-    const proof = await prove(spec, implementation);
-    report.summary.proofs_proved += proof.proved;
-    if (proof.failure) {
-      report.diagnostics.push({ ...proof.failure, spec: path, target });
+    if (spec.scenarios.length || spec.simulations.length) {
+      await verifyEffects(temp, path, spec, report);
+      checked.add(path);
       return;
     }
-    const examples = checkExamples(spec, actual);
-    report.summary.examples_checked += examples.checked;
-    if (examples.failure) {
-      report.diagnostics.push({ ...examples.failure, spec: path, target });
+    const units = await loadGraph(path, temp, spec, suite?.source);
+    for (const [index, unit] of units.entries()) {
+      if (checked.has(unit.path)) continue;
+      active = unit.path;
+      target = unit.spec.signature.name;
+      report.summary.specs_checked++;
+      const native = !!suite && unit.path === path;
+      if (native && suite) validateNativeSuite(unit, suite);
+      const failure = await verifyUnit(temp, unit, index, report, native);
+      if (failure) {
+        report.diagnostics.push({ ...failure, spec: active, target });
+        return;
+      }
+      checked.add(unit.path);
     }
   } catch (error) {
     const diagnostic = toDiagnostic(error);
@@ -94,12 +155,64 @@ async function verifySpec(
       message: temp
         ? diagnostic.message.replaceAll(temp, ".")
         : diagnostic.message,
-      spec: path,
-      file: isImplementation ? implementationPath : undefined,
+      spec: active,
+      file: isImplementation ? modulePaths(active).artifact : undefined,
       target,
     });
   } finally {
+    if (expected) matchExpected(report, start, expected, path);
     if (temp) await Deno.remove(temp, { recursive: true });
+  }
+}
+
+async function verifyEffects(
+  temp: string,
+  path: string,
+  spec: Spec,
+  report: VerificationReport,
+): Promise<void> {
+  report.summary.specs_checked++;
+  const result = await runEffects(temp, path, spec);
+  if (spec.scenarios.length) {
+    report.extensions.scenarios_checked =
+      (report.extensions.scenarios_checked ?? 0) + result.scenarios;
+  }
+  if (spec.simulations.length) {
+    report.summary.simulations_run = (report.summary.simulations_run ?? 0) +
+      result.simulations;
+  }
+  if (result.failure) {
+    report.diagnostics.push({
+      ...result.failure,
+      spec: path,
+      target: spec.signature.name,
+    });
+  }
+}
+
+function matchExpected(
+  report: VerificationReport,
+  start: number,
+  expected: NonNullable<Spec["expectFailure"]>,
+  spec: string,
+): void {
+  const failure = report.diagnostics[start];
+  if (
+    failure?.spec === spec && failure.stage === expected.stage &&
+    failure.message.includes(expected.contains ?? "")
+  ) {
+    report.diagnostics.splice(start, 1);
+    report.extensions.expected_failures =
+      (report.extensions.expected_failures ?? 0) + 1;
+  } else {
+    report.diagnostics.push({
+      severity: "error",
+      stage: "check",
+      spec,
+      message: `Expected a ${expected.stage} failure${
+        expected.contains ? ` containing ${expected.contains}` : ""
+      }.`,
+    });
   }
 }
 
@@ -125,11 +238,16 @@ export async function verify(
 ): Promise<VerificationReport> {
   const report: VerificationReport = {
     schema_version: "verifiedmark-report/0.2",
+    profile: "verifiedmark-ts/0.1",
     tool: { name: "portafilter", version },
     passed: true,
     stage: "ok",
     summary: { specs_checked: 0, proofs_proved: 0, examples_checked: 0 },
     diagnostics: [],
+    extensions: {
+      core_baseline: "verifiedmark-core/0.2",
+      core_conformance: "partial",
+    },
   };
   const specs = new Set<string>();
   for (const path of paths) {
@@ -143,13 +261,11 @@ export async function verify(
     report.diagnostics.push({
       severity: "error",
       stage: "check",
-      message: `No ${specSuffix} specifications found.`,
+      message: "No .ts.v.md or .js.v.md specifications found.",
     });
   }
-  for (const path of [...specs].sort()) {
-    report.summary.specs_checked++;
-    await verifySpec(path, report);
-  }
+  const checked = new Set<string>();
+  for (const path of [...specs].sort()) await verifySpec(path, report, checked);
   report.stage = report.diagnostics.at(0)?.stage ?? "ok";
   report.passed = report.diagnostics.length === 0;
   return report;

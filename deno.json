@@ -10,19 +10,31 @@
     "noUncheckedIndexedAccess": true
   },
   "fmt": {
-    "proseWrap": "preserve"
+    "proseWrap": "preserve",
+    "exclude": [
+      "conformance/core-0.2.0/conformance/",
+      "conformance/core-0.2.0/schemas/"
+    ]
   },
   "lint": {
     "plugins": ["./scripts/complexity.ts"]
   },
   "tasks": {
-    "check": "deno check mod.ts cli.ts src/lower.ts tests/portafilter.test.ts scripts/complexity.ts scripts/check-file-sizes.ts examples/retry/request.test.ts",
+    "check": "deno check mod.ts cli.ts src/lower.ts src/lower-effects.ts tests/portafilter.test.ts tests/core.test.ts tests/profile.test.ts scripts/package.ts scripts/complexity.ts scripts/check-file-sizes.ts examples/retry/request.test.ts examples/hacker-news/reader.ts examples/hacker-news/reader.test.ts",
     "size": "deno run --allow-read scripts/check-file-sizes.ts",
-    "test": "deno test --allow-read --allow-write --allow-run=deno,z3",
+    "test": "deno task hn:build && deno test --allow-read --allow-write --allow-run=deno,z3",
     "verify": "deno run --allow-read --allow-write --allow-run=deno,z3 cli.ts verify",
-    "ci": "deno task size && deno fmt --check && deno lint && deno task check && deno task test && deno task verify examples"
+    "hn:build": "cd examples/hacker-news && deno transpile --no-npm --no-remote --outdir .build reader.ts state.ts feed-phase.ts",
+    "hn": "deno task hn:build && deno run --allow-read=examples/hacker-news/public,examples/hacker-news/.build --allow-net=127.0.0.1:8000 examples/hacker-news/server.ts",
+    "hn:live": "deno task hn:build && deno run --allow-read=examples/hacker-news/public,examples/hacker-news/.build --allow-net=127.0.0.1:8000,hacker-news.firebaseio.com:443 examples/hacker-news/server.ts --live",
+    "conformance:core": "deno test --allow-read tests/core.test.ts",
+    "spec:check": "deno run --allow-read cli.ts check",
+    "conformance:reports": "deno run --allow-read --allow-write --allow-run=git,tar,python3,deno,z3 scripts/report-conformance.ts",
+    "package:check": "deno run --allow-read --allow-write --allow-run scripts/package.ts",
+    "ci": "deno task size && deno fmt --check && deno lint && deno task check && deno task test && deno task verify src examples conformance/valid conformance/native"
   },
   "publish": {
+    "exclude": ["examples/hacker-news/.build/"],
     "include": [
       "deno.json",
       "LICENSE",

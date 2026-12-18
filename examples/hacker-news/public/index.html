@@ -1,0 +1,59 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Hacker News Reader · Portafilter</title>
+    <link rel="stylesheet" href="/assets/reader.css">
+    <script type="module" src="/assets/reader.js"></script>
+  </head>
+  <body>
+    <header class="site-header">
+      <div class="shell site-header-inner">
+        <a class="brand" href="/">
+          <span class="brand-icon" aria-hidden="true">
+            <svg width="22" height="22" viewBox="0 0 24 24" fill="none"
+              stroke="currentColor" stroke-width="2" stroke-linecap="round"
+              stroke-linejoin="round">
+              <path
+                d="M10 2v2M14 2v2M6 2v2M2 22h20M6 18a4 4 0 0 1-4-4V7h16v7a4 4 0 0 1-4 4ZM18 8h1a3 3 0 1 1 0 6h-1" />
+            </svg>
+          </span>
+          <span>Portafilter</span>
+        </a>
+        <nav aria-label="Site">
+          <a class="site-link" href="https://news.ycombinator.com/">
+            Hacker News
+            <svg class="icon" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M7 17 17 7M7 7h10v10"/></svg>
+          </a>
+        </nav>
+      </div>
+    </header>
+    <main class="shell" id="main">
+      <section id="feed" aria-labelledby="feed-title" hidden>
+        <div class="page-heading">
+          <div>
+            <h1 id="feed-title">Top stories</h1>
+            <p
+              class="page-description">A reader for the Hacker News front page.</p>
+          </div>
+          <button class="button" id="refresh" type="button">
+            <svg class="icon" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 7v5h-5M4 17v-5h5M4 12a8 8 0 0 1 13.7-5.7L20 9M4 15l2.3 2.7A8 8 0 0 0 20 12"/></svg>
+            Refresh
+          </button>
+        </div>
+        <p id="feed-status" class="status" role="status">Loading stories…</p>
+        <ol class="story-list" id="stories" role="list"></ol>
+      </section>
+      <section id="detail" aria-label="Story and discussion" hidden>
+        <a class="back" href="/">
+          <svg class="icon" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m12 19-7-7 7-7m-7 7h14"/></svg>
+          Top stories
+        </a>
+        <p id="detail-status" class="status" role="status">Loading story…</p>
+        <div id="discussion"></div>
+      </section>
+      <noscript>This reader needs JavaScript to load stories. <a href="https://news.ycombinator.com/">Open Hacker News</a>.</noscript>
+    </main>
+  </body>
+</html>

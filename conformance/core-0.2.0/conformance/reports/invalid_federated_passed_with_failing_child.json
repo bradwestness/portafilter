@@ -1,0 +1,21 @@
+{
+  "schema_version": "verifiedmark-report/0.2",
+  "passed": true,
+  "stage": "ok",
+  "diagnostics": [],
+  "reports": [
+    {
+      "schema_version": "verifiedmark-report/0.2",
+      "profile": "verifiedmark-rust/0.2",
+      "passed": false,
+      "stage": "proof",
+      "diagnostics": [
+        {
+          "stage": "proof",
+          "severity": "error",
+          "message": "Child profile failed."
+        }
+      ]
+    }
+  ]
+}

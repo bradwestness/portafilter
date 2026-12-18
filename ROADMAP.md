@@ -1,11 +1,16 @@
 # Roadmap
 
+## Now
+
+- Implement the remaining VerifiedMark 0.2.0 execution gates and expand the
+  executable corpus as each gate lands. See the [conformance matrix](docs/core-conformance.md).
+- Review the [draft TypeScript profile](docs/typescript-profile.md) and shared
+  fixtures with VerifiedMark before registering the profile upstream.
+- Run the public JSR and npm installation workflow against a published version.
+  Local entry-point and tarball installation checks already run separately.
+
 ## Next
 
-- Co-design a TypeScript profile with VerifiedMark and add shared conformance
-  fixtures.
-- Extend the proof model to more export signatures, checked JavaScript, and
-  calls within a closed module graph.
-- Add deterministic scenarios with injected fetch and clock functions.
-- Verify reducer transitions against Mermaid state machines.
-- Validate public JSR and npm installation workflows.
+- Extend the verified TypeScript subset to structured reducer payloads, more
+  idiomatic export shapes, and additional injected HTTP adapters as Core
+  execution support grows.
