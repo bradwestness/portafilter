@@ -1,0 +1,94 @@
+import { fetchWithRetry } from "../retry/request.ts";
+import { itemResponse } from "./item-response.ts";
+import {
+  type Comment,
+  itemIds,
+  readComment,
+  readStory,
+  type Story,
+  type StoryDetail,
+} from "./model.ts";
+
+const api = new URL("https://hacker-news.firebaseio.com/v0/");
+const limit = 12;
+
+type ItemReader<T> = (input: unknown) => T | undefined;
+
+export class UpstreamError extends Error {}
+
+async function readJson(response: Response): Promise<unknown> {
+  try {
+    return await response.json() as unknown;
+  } catch (error) {
+    throw new UpstreamError("Hacker News returned invalid JSON.", {
+      cause: error,
+    });
+  }
+}
+
+export function createHackerNews(request: typeof fetch = fetch) {
+  async function get(path: string): Promise<Response> {
+    try {
+      return await fetchWithRetry(new URL(path, api), {
+        fetch: (url) => request(url, { signal: AbortSignal.timeout(5000) }),
+      });
+    } catch (error) {
+      throw new UpstreamError("Hacker News could not be reached.", {
+        cause: error,
+      });
+    }
+  }
+
+  async function item(id: number): Promise<unknown> {
+    const response = await get(`item/${id}.json`);
+    const action = itemResponse(response.status);
+    if (action === "decode") {
+      const value = await readJson(response);
+      return typeof value === "object" && value !== null && "id" in value &&
+          value.id === id
+        ? value
+        : null;
+    }
+    await response.body?.cancel();
+    if (action === "missing") return null;
+    throw new UpstreamError("Hacker News did not return the item.");
+  }
+
+  async function items<T>(ids: number[], read: ItemReader<T>): Promise<T[]> {
+    const settled = await Promise.allSettled(
+      ids.slice(0, limit).map(async (id) => read(await item(id))),
+    );
+    const readable = settled.flatMap((entry) =>
+      entry.status === "fulfilled" && entry.value !== undefined
+        ? [entry.value]
+        : []
+    );
+    const failure = settled.find((entry) => entry.status === "rejected");
+    if (readable.length === 0 && failure) throw failure.reason;
+    return readable;
+  }
+
+  return {
+    async topStories(): Promise<Story[]> {
+      const response = await get("topstories.json");
+      if (response.status !== 200) {
+        await response.body?.cancel();
+        throw new UpstreamError("Hacker News did not return the feed.");
+      }
+      const payload = await readJson(response);
+      if (!Array.isArray(payload)) {
+        throw new UpstreamError("Hacker News returned an invalid feed.");
+      }
+      return await items(itemIds(payload), (input) => readStory(input)?.story);
+    },
+
+    async story(id: number): Promise<StoryDetail | undefined> {
+      const result = readStory(await item(id));
+      if (!result) return;
+      const comments: Comment[] = await items(result.children, readComment);
+      return { story: result.story, text: result.text, comments };
+    },
+  };
+}
+
+export type HackerNews = ReturnType<typeof createHackerNews>;

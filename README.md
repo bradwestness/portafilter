@@ -25,6 +25,10 @@ portafilter verify examples
 The root module also exports `verify(paths)` for callers running in Deno.
 `@bradwestness/portafilter` is the intended package name.
 
+## Hacker News case study
+
+Run `deno task hn` to open the reader with deterministic sample data at [localhost:8000](http://127.0.0.1:8000/), or `deno task hn:live` for the live feed. See the [case study](examples/hacker-news/README.md) for the verified HTTP decisions, the JSON boundary, and how the reader handles refreshes.
+
 ## First supported slice
 
 See the [retry policy](examples/retry/retry.ts.v.md) and its

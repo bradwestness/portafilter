@@ -1,0 +1,251 @@
+:root {
+  color-scheme: light;
+  --paper: #faf7f1;
+  --surface: #fffdf9;
+  --ink: #30251e;
+  --muted: #6e5e50;
+  --line: #e7dcd0;
+  --accent: #953c25;
+  --soft: #f2e8dc;
+  font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
+  background: var(--paper);
+  color: var(--ink);
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+body {
+  margin: 0;
+}
+a {
+  color: var(--accent);
+  text-underline-offset: 0.2em;
+}
+[hidden] {
+  display: none !important;
+}
+:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 4px;
+}
+
+.shell {
+  width: min(100% - 3rem, 58rem);
+  margin-inline: auto;
+}
+
+.site-header {
+  border-bottom: 1px solid var(--line);
+}
+.site-header-inner {
+  min-height: 4.4rem;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+}
+
+.brand,
+.site-link,
+.button,
+.back,
+.article-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.55rem;
+}
+
+.brand {
+  color: var(--ink);
+  font-size: 1.12rem;
+  font-weight: 750;
+  letter-spacing: -0.035em;
+  text-decoration: none;
+}
+
+.brand-icon {
+  display: grid;
+  place-items: center;
+  width: 2.3rem;
+  height: 2.3rem;
+  background: var(--accent);
+  color: var(--surface);
+  border-radius: 0.6rem;
+}
+
+.site-link,
+.back {
+  color: var(--muted);
+  font-size: 0.9rem;
+  text-decoration: none;
+}
+.site-link:hover,
+.back:hover {
+  color: var(--accent);
+  text-decoration: underline;
+}
+.icon {
+  flex: none;
+  width: 1rem;
+  height: 1rem;
+}
+
+main {
+  padding: clamp(2.4rem, 7vw, 4.8rem) 0 4rem;
+}
+.page-heading {
+  display: flex;
+  justify-content: space-between;
+  align-items: end;
+  gap: 1rem;
+}
+
+h1,
+h2,
+.story-title {
+  font-family: Georgia, "Times New Roman", serif;
+}
+h1 {
+  margin: 0;
+  font-size: clamp(2.8rem, 7vw, 5rem);
+  font-weight: 500;
+  line-height: 0.98;
+  letter-spacing: -0.05em;
+  overflow-wrap: anywhere;
+}
+
+.page-description {
+  color: var(--muted);
+  margin: 0.8rem 0 0;
+}
+.button {
+  font: inherit;
+  font-size: 0.9rem;
+  font-weight: 650;
+  color: var(--ink);
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 0.55rem;
+  padding: 0.65rem 0.85rem;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.button:hover {
+  background: var(--soft);
+}
+
+.status {
+  margin: 1.4rem 0 0.6rem;
+  min-height: 1.15rem;
+  color: var(--muted);
+  font-size: 0.82rem;
+}
+.status[data-error] {
+  color: var(--accent);
+}
+.story-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  counter-reset: story;
+  border-top: 1px solid var(--line);
+}
+
+.story {
+  display: grid;
+  grid-template-columns: 2.1rem minmax(0, 1fr) max-content;
+  align-items: center;
+  gap: 0.9rem;
+  counter-increment: story;
+  padding: 1.05rem 0.55rem;
+  border-bottom: 1px solid var(--line);
+}
+
+.story::before {
+  content: counter(story, decimal-leading-zero);
+  color: var(--accent);
+  font: 0.85rem ui-monospace, monospace;
+}
+.story-title {
+  display: inline-block;
+  color: var(--ink);
+  font-size: clamp(1.12rem, 2.7vw, 1.42rem);
+  line-height: 1.24;
+  text-decoration: none;
+  overflow-wrap: anywhere;
+}
+.story-title:hover {
+  color: var(--accent);
+  text-decoration: underline;
+}
+.story-meta {
+  margin: 0.25rem 0 0;
+  color: var(--muted);
+  font-size: 0.79rem;
+  overflow-wrap: anywhere;
+}
+.story-comments {
+  font-size: 0.8rem;
+  text-align: right;
+  white-space: nowrap;
+}
+
+.back {
+  margin-bottom: 1.55rem;
+}
+.detail-article h1 {
+  font-size: clamp(2.55rem, 6vw, 4.3rem);
+  margin-bottom: 1rem;
+}
+.detail-copy,
+.comment-copy {
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+  line-height: 1.6;
+}
+.article-link {
+  margin-top: 1.05rem;
+}
+.comments-heading {
+  font-size: 1.75rem;
+  font-weight: 500;
+  margin: 2.4rem 0 0.6rem;
+}
+.comment {
+  border-top: 1px solid var(--line);
+  padding: 0.8rem 0;
+}
+.comment-copy {
+  margin: 0.55rem 0 0;
+  max-width: 70ch;
+}
+
+@media (max-width: 36rem) {
+  .shell {
+    width: calc(100% - 2rem);
+  }
+  .page-heading {
+    align-items: start;
+  }
+  .button {
+    gap: 0.3rem;
+    padding-inline: 0.55rem;
+  }
+  .story {
+    padding-inline: 0;
+    gap: 0.35rem 0.65rem;
+    grid-template-columns: 1.6rem minmax(0, 1fr);
+  }
+  .story::before {
+    align-self: start;
+    line-height: 1.55;
+  }
+  .story-comments {
+    grid-column: 2;
+    justify-self: start;
+    text-align: left;
+  }
+}

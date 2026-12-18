@@ -44,7 +44,7 @@ Deno.test("the CLI verifies a real paired module and its examples", async () => 
       "--allow-run=deno,z3",
       "cli.ts",
       "verify",
-      "examples",
+      "examples/retry",
       "--json",
     ],
     stdout: "piped",

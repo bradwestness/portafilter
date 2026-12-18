@@ -16,13 +16,17 @@
     "plugins": ["./scripts/complexity.ts"]
   },
   "tasks": {
-    "check": "deno check mod.ts cli.ts src/lower.ts tests/portafilter.test.ts scripts/complexity.ts scripts/check-file-sizes.ts examples/retry/request.test.ts",
+    "check": "deno check mod.ts cli.ts src/lower.ts tests/portafilter.test.ts scripts/complexity.ts scripts/check-file-sizes.ts examples/retry/request.test.ts examples/hacker-news/reader.ts examples/hacker-news/reader.test.ts",
     "size": "deno run --allow-read scripts/check-file-sizes.ts",
-    "test": "deno test --allow-read --allow-write --allow-run=deno,z3",
+    "test": "deno task hn:build && deno test --allow-read --allow-write --allow-run=deno,z3",
     "verify": "deno run --allow-read --allow-write --allow-run=deno,z3 cli.ts verify",
+    "hn:build": "cd examples/hacker-news && deno transpile --no-npm --no-remote --outdir .build reader.ts state.ts",
+    "hn": "deno task hn:build && deno run --allow-read=examples/hacker-news/public,examples/hacker-news/.build --allow-net=127.0.0.1:8000 examples/hacker-news/server.ts",
+    "hn:live": "deno task hn:build && deno run --allow-read=examples/hacker-news/public,examples/hacker-news/.build --allow-net=127.0.0.1:8000,hacker-news.firebaseio.com:443 examples/hacker-news/server.ts --live",
     "ci": "deno task size && deno fmt --check && deno lint && deno task check && deno task test && deno task verify examples"
   },
   "publish": {
+    "exclude": ["examples/hacker-news/.build/"],
     "include": [
       "deno.json",
       "LICENSE",
