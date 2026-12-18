@@ -1,7 +1,7 @@
 # VerifiedMark 0.2.0 conformance
 
 Portafilter targets [VerifiedMark Core 0.2](https://github.com/bradwestness/verifiedmark/blob/v0.2.0/SPEC.md)
-with the [draft TypeScript profile](typescript-profile.md). The Core release is
+with the [draft TypeScript profile](https://github.com/bradwestness/portafilter/wiki/typescript-profile). The Core release is
 pinned to `3dcc2150369b735473c713cfd31edaed0d92d289`. The execution profile is
 partial. JSON verification reports disclose this under `extensions.core_conformance`.
 
