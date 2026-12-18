@@ -36,7 +36,7 @@ export function createHackerNews(
       return await readResponse(
         new URL(path, api).href,
         (url) =>
-          fetchWithRetry(new URL(url), {
+          fetchWithRetry(url, {
             fetch: (target) =>
               request(target, { signal: AbortSignal.timeout(5000) }),
           }),

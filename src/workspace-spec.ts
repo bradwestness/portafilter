@@ -1,84 +1,105 @@
+import { readMarkdown } from "./read-spec.ts";
 import { parseCore } from "./core/document.ts";
-import { type Capability, type Spec, VerificationError } from "./model.ts";
+import {
+  type Capability,
+  type OverflowMode,
+  type SpecDocument,
+  VerificationError,
+} from "./model.ts";
+import { overflowMode } from "./limits.ts";
 import { effectivePermissions } from "./permissions.ts";
-import { parseSpec } from "./spec.ts";
-import { directoryManifest, modulePaths } from "./workspace.ts";
+import { parseBindings, parseSpec } from "./spec.ts";
+import {
+  ancestorDirectories,
+  directoryManifest,
+  fileInfo,
+  modulePaths,
+} from "./workspace.ts";
 
-async function entry(path: string): Promise<Deno.FileInfo | undefined> {
-  try {
-    return await Deno.lstat(path);
-  } catch (error) {
-    if (!(error instanceof Deno.errors.NotFound)) throw error;
-  }
+interface Manifest {
+  permissions?: Capability[];
+  overflow?: OverflowMode;
+  bindings: Map<string, string>;
 }
 
-function manifestPermissions(
-  markdown: string,
-  ceiling?: readonly Capability[],
-): Capability[] {
-  const parsed = parseCore(markdown);
-  if (parsed.sections.length !== 1 || parsed.sections[0] !== "Permissions") {
-    throw new VerificationError(
-      "parse",
-      "Directory manifests contain a single Permissions section.",
-    );
-  }
-  const lines = markdown.split(/\r?\n/).map((text, index) => ({
-    text: text.trim(),
-    line: index + 1,
-  }));
-  const first = lines.findIndex(({ text }) => text === "## Permissions");
-  const rules = lines.slice(first + 1).filter(({ text }) => text.length > 0);
-  if (!rules.length) {
-    throw new VerificationError("parse", "Directory permissions are empty.");
-  }
-  return effectivePermissions(rules, ceiling);
-}
-
-export async function inherited(
-  path: string,
-): Promise<Capability[] | undefined> {
-  const { parent } = modulePaths(path);
-  const chain: string[] = [];
-  let directory = await Deno.realPath(parent || ".");
-  for (;;) {
-    const name = `${directory}/${directoryManifest}`;
-    const manifest = await entry(name);
-    if (manifest) {
-      if (!manifest.isFile) {
-        throw new VerificationError(
-          "parse",
-          "Directory manifests must be regular files.",
-        );
-      }
-      chain.push(name);
+async function manifests(path: string): Promise<Manifest> {
+  const bindings = new Map<string, string>();
+  let permissions: Capability[] | undefined;
+  let overflow: OverflowMode | undefined;
+  const directories = await ancestorDirectories(
+    modulePaths(path).parent || ".",
+  );
+  for (const directory of directories.reverse()) {
+    const manifest = `${directory}/${directoryManifest}`;
+    const file = await fileInfo(manifest);
+    if (!file) continue;
+    if (!file.isFile) {
+      throw new VerificationError(
+        "parse",
+        "Directory manifests must be regular files.",
+        1,
+        undefined,
+        manifest,
+      );
     }
-    const root = await entry(`${directory}/deno.json`) ??
-      await entry(`${directory}/.git`);
-    if (root) break;
-    const above = await Deno.realPath(`${directory}/..`);
-    if (above === directory) break;
-    directory = above;
-  }
-  let ceiling: Capability[] | undefined;
-  for (const path of chain.reverse()) {
     try {
-      ceiling = manifestPermissions(await Deno.readTextFile(path), ceiling);
+      const { blocks } = parseCore(await readMarkdown(manifest));
+      for (const { kind, heading, content } of blocks) {
+        if (!content.length) {
+          throw new VerificationError(
+            "parse",
+            `Empty ${kind} section.`,
+            heading.line,
+          );
+        }
+        if (kind === "Permissions") {
+          permissions = effectivePermissions(content, permissions);
+        } else if (kind === "Limits") {
+          overflow = overflowMode(content[0]?.text, overflow);
+        } else if (kind === "Bindings") {
+          for (const [target, source] of parseBindings(content)) {
+            bindings.set(target, source);
+          }
+        } else {
+          throw new VerificationError(
+            "parse",
+            "Directory manifests support Permissions, Limits, and Bindings.",
+            heading.line,
+          );
+        }
+      }
     } catch (error) {
       if (error instanceof VerificationError) {
         throw new VerificationError(
           error.stage,
-          `${path}: ${error.message}`,
+          `${manifest}: ${error.message}`,
           error.line,
+          error.column,
+          manifest,
         );
       }
       throw error;
     }
   }
-  return ceiling;
+  return { permissions, overflow, bindings };
 }
 
-export async function readSpec(path: string): Promise<Spec> {
-  const source = await Deno.readTextFile(path);
-  return parseSpec(source, await inherited(path));
+export async function inherited(path: string): Promise<Manifest> {
+  return await manifests(path);
+}
+
+export async function readSpec(
+  path: string,
+  markdown?: string,
+): Promise<SpecDocument> {
+  const { permissions, overflow, bindings } = await manifests(path);
+  const document = parseSpec(
+    markdown ?? await readMarkdown(path),
+    permissions,
+    overflow,
+  );
+  return {
+    ...document,
+    bindings: new Map([...bindings, ...document.bindings]),
+  };
 }

@@ -75,9 +75,10 @@ export async function nativeSuite(
   }
 
   const [expectHeading, ...expectLines] = parts.get("Expect Failure") ?? [];
+  const ceiling = await inherited(path);
   const permissions = effectivePermissions(
     parts.get("Permissions")?.slice(1) ?? [],
-    await inherited(path),
+    ceiling.permissions,
   );
   const spec: Spec = {
     signature: {
@@ -86,6 +87,7 @@ export async function nativeSuite(
       returns: resultType,
     },
     permissions,
+    overflow: ceiling.overflow ?? "unbounded",
     expectFailure: expectHeading
       ? parseFailureExpectation(expectLines, expectHeading)
       : undefined,

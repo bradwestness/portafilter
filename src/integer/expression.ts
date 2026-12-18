@@ -1,0 +1,106 @@
+import type { BytesValue } from "./bytes.ts";
+
+export type Operator =
+  | "+"
+  | "-"
+  | "*"
+  | "/"
+  | "%"
+  | "<<"
+  | ">>"
+  | "&"
+  | "^"
+  | "|"
+  | "=="
+  | "!="
+  | "<"
+  | "<="
+  | ">"
+  | ">="
+  | "and"
+  | "or"
+  | "implies";
+
+export type Expression =
+  | { kind: "integer"; value: string }
+  | { kind: "boolean"; value: boolean }
+  | { kind: "name"; name: string }
+  | { kind: "call"; name: string; args: Expression[] }
+  | { kind: "bytes"; value: BytesValue }
+  | { kind: "none" }
+  | { kind: "unwrap"; field: string }
+  | { kind: "length"; operand: Expression }
+  | { kind: "load"; operand: Expression; index: Expression }
+  | {
+    kind: "forall";
+    name: string;
+    low: Expression;
+    high: Expression;
+    body: Expression;
+  }
+  | { kind: "record"; fields: { name: string; value: Expression }[] }
+  | { kind: "unary"; operator: "-" | "not" | "~"; operand: Expression }
+  | { kind: "binary"; operator: Operator; left: Expression; right: Expression }
+  | { kind: "if"; condition: Expression; yes: Expression; no: Expression }
+  | { kind: "wrap"; width: number; operand: Expression };
+
+export type RecordShapes = Readonly<Record<string, Record<string, string>>>;
+
+export interface InvariantDeclaration {
+  type: string;
+  line: number;
+  expression: string;
+}
+
+export type IntegerScalar = string | boolean;
+
+export function optionType(type: string): string | undefined {
+  return /^Option<([A-Za-z_][\w]*)>$/.exec(type)?.[1];
+}
+
+export type IntegerValue =
+  | IntegerScalar
+  | BytesValue
+  | null
+  | Readonly<Record<string, IntegerScalar>>;
+
+export type IntegerCell = IntegerValue | { fixturePath: [string] };
+
+export interface IntegerExample {
+  line: number;
+  seed?: number;
+  args: IntegerCell[];
+  expected: IntegerCell;
+}
+
+export interface IntegerFuzz {
+  line: number;
+  runs: number;
+  ranges: {
+    variable: string;
+    kind: "int" | "bytes";
+    min: bigint;
+    max: bigint;
+  }[];
+  properties: { line: number; condition: Expression }[];
+}
+
+export interface IntegerSpec {
+  requires: { line: number; condition: Expression }[];
+  ensures: { line: number; when?: Expression; condition: Expression }[];
+  examples: IntegerExample[];
+  fuzz: IntegerFuzz[];
+}
+
+export function binary(
+  operator: Operator,
+  left: Expression,
+  right: Expression,
+): Expression {
+  return { kind: "binary", operator, left, right };
+}
+
+export function integerWidth(type: string): 32 | 64 | undefined {
+  if (type === "i32") return 32;
+  if (type === "i64") return 64;
+}

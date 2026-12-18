@@ -1,9 +1,11 @@
+import { VerificationError } from "./model.ts";
 import type {
   Comparison,
   Condition,
   Inputs,
   Reference,
   Scalar,
+  StringTest,
   Value,
 } from "./model.ts";
 
@@ -44,10 +46,52 @@ export function evaluate(
         evaluate(condition.right, inputs, result);
     case "not":
       return !evaluate(condition.operand, inputs, result);
+    case "string":
+      return stringMatches(
+        readReference(condition.reference, inputs, result),
+        condition.test,
+      );
     case "compare": {
       const actual = readReference(condition.reference, inputs, result);
+      if (actual === undefined) {
+        throw new VerificationError(
+          "scenario",
+          "Contract references a missing value.",
+        );
+      }
       return compares(actual, condition.operator, condition.value);
     }
+  }
+}
+
+export function stringMatches(
+  value: Value | undefined,
+  test: StringTest,
+): boolean {
+  if (typeof value !== "string") {
+    throw new VerificationError("check", "String predicate requires text.");
+  }
+  switch (test.kind) {
+    case "length":
+      return compares(value.length, test.operator, test.units);
+    case "empty":
+      return value.length === 0;
+    case "ascii":
+      // deno-lint-ignore no-control-regex
+      return !/[^\x00-\x7f]/.test(value);
+    case "printable":
+      return !/[^\x20-\x7e]/.test(value);
+    case "alphanumeric":
+      return !/[^A-Za-z0-9]/.test(value);
+    case "control":
+      // deno-lint-ignore no-control-regex
+      return /[\x00-\x1f\x7f]/.test(value);
+    case "starts":
+      return value.startsWith(test.text);
+    case "ends":
+      return value.endsWith(test.text);
+    case "contains":
+      return value.includes(test.text);
   }
 }
 

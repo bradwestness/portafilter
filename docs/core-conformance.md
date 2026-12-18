@@ -1,40 +1,56 @@
 # VerifiedMark 0.2.0 conformance
 
 Portafilter targets [VerifiedMark Core 0.2](https://github.com/bradwestness/verifiedmark/blob/v0.2.0/SPEC.md)
-with the [draft TypeScript profile](https://github.com/bradwestness/portafilter/wiki/typescript-profile). The Core release is
-pinned to `3dcc2150369b735473c713cfd31edaed0d92d289`. The execution profile is
-partial. JSON verification reports disclose this under `extensions.core_conformance`.
+with a [draft TypeScript profile](typescript-profile.md). The Core release is
+pinned to `3dcc2150369b735473c713cfd31edaed0d92d289`. Execution conformance
+remains partial, as reported in `extensions.core_conformance`.
 
 ## What CI checks
 
-- The native structural parser accepts all 10 valid Core documents and rejects all
+- The structural parser accepts all 10 valid Core documents and rejects all
   23 invalid documents from the frozen corpus.
-- The pinned VerifiedMark reference validator classifies all 11 frozen report
-  fixtures and validates reports from a successful Portafilter run and an
-  intentionally failing state-machine verification.
-- Portafilter verifies its own solver verdict classifier, the retry example,
-  the Hacker News reader's specs, and the draft profile's executable fixtures.
-  Regression tests exercise reachable call preconditions, hidden state transitions,
-  malformed specs, JavaScript numeric witnesses, virtual HTTP failures, and a
-  declared expected proof failure.
+- The pinned reference validator classifies all 11 frozen report fixtures and
+  validates reports from successful and deliberately failing Portafilter runs.
+- The [paired execution fixtures](../conformance/valid/core/) exercise
+  multiple exports, scalar interfaces and bindings, UTF-16 string proofs,
+  exhaustive state machines, interaction sequences, portable scalar examples,
+  virtual HTTP request and response bytes, portable integer and byte calls,
+  immutable and optional record invariants, and seeded stateful host operations.
 
-Run the structural and executable checks with `deno task ci`. Run
-`deno task conformance:reports ../verifiedmark` with a neighboring VerifiedMark
-checkout containing the `v0.2.0` tag, Git, and Python 3. The report check runs the
-reference code from the pinned tag regardless of the checkout's current branch.
+Run `deno task ci` for the structural and executable checks.
+Run `deno task conformance:reports ../verifiedmark` with Git, Python 3, and a
+neighboring VerifiedMark checkout containing the `v0.2.0` tag. The report check
+runs the reference code from the pinned tag.
 
-## Remaining mandatory execution gates
+## Mandatory execution gates
 
-| Core section | Remaining work                                                                                                                                                                    |
-| ------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 2–5          | Complete Core grammar and typed values, the full capability vocabulary, and structural invariants. The profile enforces monotone permission manifests for supported capabilities. |
-| 6–7          | Arithmetic and bit-vector lowering, portable numeric domains, string and collection primitives, contracts over records and mutations, and all arithmetic modes.                   |
-| 8            | Binary and structured fixtures, the full virtual host, and general fuzz and simulation generators. Scalar fuzzing and HTTP/clock simulation with replay run in CI.                |
-| 9            | Interaction sequences and full state-machine semantics. The draft's state-machine and same-language topology subsets run in CI.                                                   |
-| 10           | Interfaces and refinement, compile-time bindings, federated imports, and digest validation.                                                                                       |
-| 11           | General effectful test suites and expected failures at unsupported gates. Pure bool and unit suites and post-parse negative expectations run in CI.                               |
-| 12           | Full gate coverage and ordering across the supported stages.                                                                                                                      |
+| Core section | Exercised by the TypeScript profile                                                                                                                                                                                                      | Remaining work                                                                                                                               |
+| ------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------- |
+| 2–5          | Strict UTF-8, portable scalar and byte signatures, constants, permission ceilings, and stable scalar-record invariants on arguments and required or optional returns.                                                                    | Complete grammar and portable collections and wrappers, host capabilities, and mutation invariants.                                          |
+| 6–7          | Scalar and byte contract overlays, checked BigInt arithmetic, exact-width bitwise operations, UTF-16 predicates, byte loads and bounded quantifiers, and call preconditions across acyclic graphs.                                       | General collections, mixed-width arithmetic, pre-state reasoning, and additional imported types.                                             |
+| 8            | Scalar and binary tables, fenced byte cases, confined file fixtures, seeded integer and byte fuzzing, virtual HTTP bytes, clock, database, filesystem, stdout, and RNG. Simulation uses isolated hosts, replay, and signed 64-bit seeds. | General structured fixtures, buffer generators, composed fuzz and simulation properties, and binary database and filesystem ports.           |
+| 9            | Finite-string state machines, tagged transition results, terminal checks, closed topology, and pure scalar sequences spanning linked modules.                                                                                            | Structured state and event payloads, effectful sequences, and shared host state across sequence calls.                                       |
+| 10           | Scalar and portable integer/byte interface refinement, snapshot bindings, foreign dependency topology, trusted SHA-256 evidence, and exact artifact binding for a pure import-free WebAssembly ABI.                                      | Profile-qualified implementers, structured interface types, BLAKE3 receipts, published interoperability conventions, and other foreign ABIs. |
+| 11           | Pure native bool and unit suites and stage-specific negative specimens.                                                                                                                                                                  | Effectful native test suites and negative specimens for the remaining gates.                                                                 |
+| 12           | Canonical diagnostics with witnesses, an export gate, and proofs before concrete checks within supported proof modules.                                                                                                                  | Enforce the complete gate order across dependency resolution, lowering, resource budgets, and effects.                                       |
 
-A passing structural corpus or valid report is evidence for that layer. A full
-execution conformance claim requires implementing the mandatory gates above and
-adding paired artifact fixtures that exercise them.
+A full claim requires execution evidence for the mandatory gates across Core
+sections 2–12. Coverage and mutation checks are optional.
+
+## Dogfooding
+
+The Hacker News case study verifies an immutable record that decides whether a
+refresh event can update the feed. The adapter uses the same URL-based port in
+production and deterministic scenarios. The HTTP fixture checks request body
+bytes and the text-decoding behavior of a malformed response. The portable
+fixtures separately exercise cross-module byte preconditions, positive and
+absent optional returns, and a failing simulation with the highest valid seed.
+[Hacker News case study](../examples/hacker-news/README.md)
+
+Five issues were submitted to VerifiedMark for review.
+
+- Bind trusted receipts to the artifacts they verify. [VerifiedMark #42](https://github.com/bradwestness/verifiedmark/issues/42)
+- Clarify endpoint coverage for a one-run fuzz block. [VerifiedMark #43](https://github.com/bradwestness/verifiedmark/issues/43)
+- Review the draft TypeScript profile and portable fixtures. [VerifiedMark #44](https://github.com/bradwestness/verifiedmark/issues/44)
+- Define how sequence participants bind to implementation modules. [VerifiedMark #45](https://github.com/bradwestness/verifiedmark/issues/45)
+- Record effective limits and the manifest inputs that set them in foreign receipts. [VerifiedMark #50](https://github.com/bradwestness/verifiedmark/issues/50)

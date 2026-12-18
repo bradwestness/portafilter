@@ -1,3 +1,4 @@
+import { readMarkdown } from "../read-spec.ts";
 import { VerificationError } from "../model.ts";
 import { parseCore } from "./document.ts";
 
@@ -49,7 +50,7 @@ export async function checkCore(
   for (const spec of [...files].sort()) {
     report.files_checked++;
     try {
-      parseCore(await Deno.readTextFile(spec));
+      parseCore(await readMarkdown(spec));
     } catch (error) {
       report.diagnostics.push({
         spec,

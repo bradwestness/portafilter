@@ -14,12 +14,12 @@ async function command(
     stderr: "piped",
   }).output();
   const decoder = new TextDecoder();
+  const stdout = decoder.decode(result.stdout);
   if (!result.success) {
-    throw new Error(
-      `${program} ${args.join(" ")} failed\n${decoder.decode(result.stderr)}`,
-    );
+    const diagnostic = decoder.decode(result.stderr).trim() || stdout.trim();
+    throw new Error(`${program} ${args.join(" ")} failed\n${diagnostic}`);
   }
-  return decoder.decode(result.stdout);
+  return stdout;
 }
 
 function verified(output: string): void {
@@ -114,7 +114,7 @@ async function npmSmoke(packageName: string, offline: boolean): Promise<void> {
   );
 }
 
-async function registries(version: string): Promise<void> {
+async function jsrSmoke(version: string): Promise<void> {
   if (!/^\d+\.\d+\.\d+(?:-[\w.-]+)?$/.test(version)) {
     throw new Error("Expected an exact package version.");
   }
@@ -138,13 +138,18 @@ async function registries(version: string): Promise<void> {
       temp,
     ),
   );
-  await npmSmoke(`@bradwestness/portafilter@${version}`, false);
-  console.log(`Both public registries passed for ${version}.`);
+  console.log(`Public JSR installation passed for ${version}.`);
 }
 
 try {
-  if (Deno.args[0] === "--registries") await registries(Deno.args[1] ?? "");
-  else await local();
+  const [mode, version = ""] = Deno.args;
+  if (mode === "--jsr" || mode === "--registries") {
+    await jsrSmoke(version);
+    if (mode === "--registries") {
+      await npmSmoke(`@bradwestness/portafilter@${version}`, false);
+      console.log(`Public npm installation passed for ${version}.`);
+    }
+  } else await local();
 } finally {
   await Deno.remove(temp, { recursive: true });
 }

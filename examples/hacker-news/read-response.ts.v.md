@@ -3,6 +3,8 @@
 Read the final HTTP response through the supplied fetch and record when the
 response body was read.
 
+The adapter passes a parsed URL to the injected HTTP client.
+
 ## Permissions
 
 - Only: `alloc`, `async`, `http`, `clock`

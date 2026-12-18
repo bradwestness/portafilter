@@ -1,3 +1,12 @@
+import {
+  importBindings,
+  localFunctionExports,
+  namedFunction,
+  type StaticFunction,
+  Unsupported,
+} from "./compiler-syntax.ts";
+import { decodeLiteral } from "./string-literal.ts";
+import { lowerStringCondition } from "./lower-string.ts";
 import type {
   Atom,
   Binding,
@@ -11,22 +20,20 @@ import type {
   Signature,
 } from "./model.ts";
 
-class Unsupported extends Error {
-  constructor(readonly node: { range: Deno.lint.Range }, message: string) {
-    super(message);
-  }
-}
-
 type Expression = Deno.lint.Expression;
 type Statement = Deno.lint.Statement;
-type Fn = Deno.lint.FunctionDeclaration;
+type Fn = StaticFunction;
 type Alias = Deno.lint.TSTypeAliasDeclaration;
 
 function scalar(node: { type: string; range: Deno.lint.Range }): Scalar {
   if (node.type === "Literal" && "value" in node) {
-    if (typeof node.value === "string" || typeof node.value === "boolean") {
-      return node.value;
+    if (
+      typeof node.value === "string" && "raw" in node &&
+      typeof node.raw === "string"
+    ) {
+      return decodeLiteral(node.raw, true);
     }
+    if (typeof node.value === "boolean") return node.value;
     if (typeof node.value === "number" && Number.isFinite(node.value)) {
       return node.value;
     }
@@ -85,6 +92,8 @@ function condition(node: Expression, names: Set<string>): Condition {
   if (node.type === "UnaryExpression" && node.operator === "!") {
     return { kind: "not", operand: condition(node.argument, names) };
   }
+  const string = lowerStringCondition(node, names);
+  if (string) return string;
   if (node.type === "BinaryExpression") return strictComparison(node, names);
   if (
     node.type === "LogicalExpression" &&
@@ -166,12 +175,15 @@ function returned(node: Statement, names: Set<string>): Returned {
       "Expected a return of a literal, argument, record, or direct call.",
     );
   }
-  if (!node.argument) return { kind: "unit" };
-  if (node.argument.type === "ObjectExpression") return record(node.argument);
-  if (node.argument.type === "CallExpression") {
-    return call(node.argument, names);
-  }
-  return atom(node.argument, names);
+  return node.argument
+    ? returnedExpression(node.argument, names)
+    : { kind: "unit" };
+}
+
+function returnedExpression(node: Expression, names: Set<string>): Returned {
+  if (node.type === "ObjectExpression") return record(node);
+  if (node.type === "CallExpression") return call(node, names);
+  return atom(node, names);
 }
 
 function typeName(node: Deno.lint.TypeNode | undefined): string | undefined {
@@ -197,6 +209,7 @@ const docParam = /@param\s+\{(string|number|boolean)\}\s+([A-Za-z_$][\w$]*)/g;
 function jsSignature(
   program: Deno.lint.Program,
   statement: Statement,
+  name: string,
   fn: Fn,
 ): Signature {
   const comment = program.comments.filter((item) =>
@@ -227,7 +240,7 @@ function jsSignature(
       "Checked JavaScript needs ordered primitive @param tags and a primitive @returns tag.",
     );
   }
-  return { name: fn.id?.name ?? "", parameters, returns };
+  return { name, parameters, returns };
 }
 
 function tsParameter(node: Fn["params"][number]): Parameter {
@@ -247,11 +260,13 @@ function tsParameter(node: Fn["params"][number]): Parameter {
 function signature(
   program: Deno.lint.Program,
   statement: Statement,
+  name: string,
   fn: Fn,
   js: boolean,
 ): Signature {
   if (
-    !fn.id || !fn.body || fn.declare || fn.async || fn.generator ||
+    !fn.body || fn.type === "FunctionDeclaration" && fn.declare || fn.async ||
+    fn.type !== "ArrowFunctionExpression" && fn.generator ||
     fn.typeParameters || fn.params.length > 6
   ) {
     throw new Unsupported(
@@ -259,7 +274,7 @@ function signature(
       "Expected a named synchronous function with up to six parameters.",
     );
   }
-  if (js) return jsSignature(program, statement, fn);
+  if (js) return jsSignature(program, statement, name, fn);
   const returns = typeName(fn.returnType?.typeAnnotation);
   if (!returns) {
     throw new Unsupported(
@@ -267,7 +282,7 @@ function signature(
       "Expected an explicit primitive or named return type.",
     );
   }
-  return { name: fn.id.name, parameters: fn.params.map(tsParameter), returns };
+  return { name, parameters: fn.params.map(tsParameter), returns };
 }
 
 function validateRecordMember(
@@ -320,40 +335,22 @@ function alias(node: Alias): string[] | undefined {
     : undefined;
 }
 
-function importBindings(node: Deno.lint.ImportDeclaration): Binding[] {
-  if (
-    node.importKind === "type" || node.attributes.length ||
-    !node.specifiers.length ||
-    !/^\.\/[A-Za-z0-9_-]+\.(?:ts|js)$/.test(node.source.value)
-  ) {
-    throw new Unsupported(
-      node,
-      "Use named imports from paired sibling modules.",
-    );
-  }
-  return node.specifiers.map((item) => {
-    if (
-      item.type !== "ImportSpecifier" || item.importKind === "type" ||
-      item.imported.type !== "Identifier"
-    ) {
-      throw new Unsupported(item, "Use named value imports.");
-    }
-    return {
-      local: item.local.name,
-      imported: item.imported.name,
-      source: node.source.value,
-    };
-  });
-}
-
 function lowerFunction(
   program: Deno.lint.Program,
   statement: Statement,
+  name: string,
   fn: Fn,
   js: boolean,
 ): Implementation {
-  const declared = signature(program, statement, fn, js);
+  const declared = signature(program, statement, name, fn, js);
   const names = new Set(declared.parameters.map(({ name }) => name));
+  if (fn.body && fn.body.type !== "BlockStatement") {
+    return {
+      signature: declared,
+      cases: [],
+      otherwise: returnedExpression(fn.body, names),
+    };
+  }
   const statements = fn.body?.body ?? [];
   const tail = statements.at(-1);
   if (!tail && declared.returns === "void") {
@@ -387,45 +384,50 @@ function lower(program: Deno.lint.Program, js: boolean): Module {
 }
 
 function declarations(program: Deno.lint.Program, js: boolean): Module {
-  let exported: Implementation | undefined;
+  const exports: Implementation[] = [];
   const helpers: Implementation[] = [];
   const imports: Binding[] = [];
   const aliases = new Map<string, string[]>();
+  const localExports = localFunctionExports(program);
   for (const statement of program.body) {
     const node = statement.type === "ExportNamedDeclaration"
       ? statement.declaration
       : statement;
+    if (!node) continue;
     if (node?.type === "TSTypeAliasDeclaration") {
       const values = alias(node);
       if (values) aliases.set(node.id.name, values);
     } else if (node?.type === "ImportDeclaration") {
       imports.push(...importBindings(node));
-    } else if (node?.type === "FunctionDeclaration") {
-      const fn = lowerFunction(program, statement, node, js);
-      if (statement.type === "ExportNamedDeclaration") {
-        if (exported) {
-          throw new Unsupported(
-            statement,
-            "Expected one named function export.",
-          );
-        }
-        exported = fn;
-      } else helpers.push(fn);
     } else {
-      throw new Unsupported(
+      const declaration = namedFunction(node);
+      if (!declaration) {
+        throw new Unsupported(
+          statement,
+          "Expected a type alias, named function, const function initializer, or named import.",
+        );
+      }
+      const fn = lowerFunction(
+        program,
         statement,
-        "Expected a type alias, function, or named sibling import.",
+        declaration.name,
+        declaration.fn,
+        js,
       );
+      if (
+        statement.type === "ExportNamedDeclaration" ||
+        localExports.has(declaration.name)
+      ) exports.push(fn);
+      else helpers.push(fn);
     }
   }
-  if (!exported) {
-    throw new Unsupported(program, "Expected one named function export.");
-  }
-  return { exported, helpers, aliases: Object.fromEntries(aliases), imports };
+  return { exports, helpers, aliases: Object.fromEntries(aliases), imports };
 }
 
+export const pluginName = "portafilter";
+
 const plugin: Deno.lint.Plugin = {
-  name: "portafilter",
+  name: pluginName,
   rules: {
     lower: {
       create(context) {

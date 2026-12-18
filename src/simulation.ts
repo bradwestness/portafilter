@@ -1,19 +1,37 @@
 import { evaluate } from "./condition.ts";
-import type { Diagnostic, Scenario, Simulation, Spec, Value } from "./model.ts";
+import type {
+  Diagnostic,
+  RawReplaySeed,
+  Scenario,
+  Simulation,
+  Spec,
+  Value,
+} from "./model.ts";
 import { VerificationError } from "./model.ts";
 
-export type VirtualRun = Pick<Scenario, "clock" | "fixtures" | "steps">;
+// The Deno runtime provides rawJSON before its default TypeScript library.
+const json = JSON as JSON & { rawJSON(text: string): RawReplaySeed };
+
+export type VirtualRun =
+  & Pick<
+    Scenario,
+    "clock" | "fixtures" | "steps"
+  >
+  & { seed: number | bigint };
 
 export interface StepOutcome {
   value?: Value;
-  calls: string[];
+  calls: { method: string; url: string; body?: number[] }[];
+  stdout: string;
+  storage: Record<"db" | "fs", Record<string, string>>;
+  clock: number;
   error?: string;
 }
 
 interface SeedPlan {
   run: VirtualRun;
   simulation: Simulation;
-  seed: number;
+  seed: bigint;
   replay?: number;
 }
 
@@ -28,16 +46,18 @@ export function simulationRuns(simulations: Simulation[]): SeedPlan[] {
   for (const simulation of simulations) {
     const run: VirtualRun = {
       clock: simulation.clock,
+      seed: simulation.start,
       fixtures: simulation.fixtures,
-      steps: simulation.properties.map(({ url, line }) => ({
+      steps: simulation.properties.map(({ args, line }) => ({
         kind: "invoke",
-        url,
+        args,
         line,
       })),
     };
     const first = plans.length;
     for (let index = 0; index < simulation.seeds; index++) {
-      plans.push({ run, simulation, seed: simulation.start + index });
+      const seed = simulation.start + BigInt(index);
+      plans.push({ run: { ...run, seed }, simulation, seed });
     }
     plans.push({ run, simulation, seed: simulation.start, replay: first });
   }
@@ -61,9 +81,19 @@ function failed(
     message,
     witness: {
       kind: "simulate",
-      seed: plan.seed,
+      seed: plan.seed > BigInt(Number.MAX_SAFE_INTEGER)
+        ? json.rawJSON(String(plan.seed))
+        : Number(plan.seed),
       inputs: property
-        ? { [spec.signature.parameters[0]?.name ?? "url"]: property.url }
+        ? Object.fromEntries(
+          property.args.map((
+            value,
+            index,
+          ) => [
+            spec.signature.parameters[index]?.name ?? String(index),
+            value,
+          ]),
+        )
         : {},
       actual,
     },
@@ -77,10 +107,7 @@ function checkProperties(
 ): Diagnostic | undefined {
   for (const [index, property] of plan.simulation.properties.entries()) {
     const outcome = outcomes[index];
-    if (
-      !outcome || outcome.error || outcome.value === undefined ||
-      !evaluate(property.condition, {}, outcome.value)
-    ) {
+    if (!outcome || outcome.error || outcome.value === undefined) {
       return failed(
         spec,
         plan,
@@ -88,6 +115,20 @@ function checkProperties(
         index,
         outcome?.value,
       );
+    }
+    try {
+      if (!evaluate(property.condition, {}, outcome.value)) {
+        return failed(
+          spec,
+          plan,
+          "Simulation property failed.",
+          index,
+          outcome.value,
+        );
+      }
+    } catch (error) {
+      if (!(error instanceof VerificationError)) throw error;
+      return failed(spec, plan, error.message, index, outcome.value);
     }
   }
 }
