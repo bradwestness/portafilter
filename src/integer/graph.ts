@@ -3,13 +3,17 @@ import { loadIntegerImplementation } from "../compiler.ts";
 import { signatureKey } from "../domain.ts";
 import { checkSnapshot } from "../examples.ts";
 import {
+  attachSelfOverlays,
   checkBindings,
   declaredImports,
   type ImportLink,
   type LinkedModule,
   linkImports,
 } from "../imports.ts";
-import { refinementContracts } from "../interfaces.ts";
+import {
+  overlayInterfaces,
+  resolveImplementedInterfaces,
+} from "../interfaces.ts";
 import { type Spec, type SpecDocument, VerificationError } from "../model.ts";
 import { checkTopology, type TopologyUnit } from "../topology.ts";
 import {
@@ -76,11 +80,28 @@ function validateDocument(document: SpecDocument, dependency: boolean): void {
       "Portable integer and byte modules cannot yet execute machine or sequence blocks.",
     );
   }
-  if (first.permissions.some((capability) => capability !== "alloc")) {
+}
+
+function checkIntegerCapabilities(document: SpecDocument): void {
+  const first = document.functions[0];
+  if (first?.permissions.some((capability) => capability !== "alloc")) {
     throw new VerificationError(
       "capabilities",
       "Integer and byte functions support pure or alloc permissions.",
     );
+  }
+  for (const fn of document.functions) {
+    for (const sim of fn.integers?.simulations ?? []) {
+      for (const fixture of sim.fixtures) {
+        const required = fixture.kind === "store" ? fixture.capability : "http";
+        if (!fn.permissions.includes(required)) {
+          throw new VerificationError(
+            "capabilities",
+            `Virtual host use requires the ${required} capability.`,
+          );
+        }
+      }
+    }
   }
 }
 
@@ -226,9 +247,31 @@ export async function loadIntegerGraph(
     if (compiled.imports.length) {
       await Deno.writeTextFile(snapshot, linked.source);
     }
+    const firstSpec = paired.functions[0];
+    if (firstSpec?.topology) {
+      checkTopology(
+        {
+          path,
+          basename,
+          dependencies: linked.imports,
+          attestedDependencies: imports.attestedDependencies,
+        },
+        firstSpec.topology,
+      );
+    }
+    const bound = await checkBindings(
+      path,
+      paired,
+      linked,
+      bindingChecks,
+      load,
+      identity,
+    );
+    const implemented = await resolveImplementedInterfaces(path, paired);
     await checkSnapshot(temp, snapshot);
-    const overlays = await refinementContracts(path, paired);
     const constraints = invariants(paired, compiled.records);
+    checkIntegerCapabilities(paired);
+    const overlays = overlayInterfaces(paired, implemented);
     const locals = new Map<string, IntegerUnit>();
     const units: IntegerUnit[] = exportsMatch(paired, compiled.functions).map((
       { spec, fn },
@@ -250,15 +293,10 @@ export async function loadIntegerGraph(
     for (const unit of units) locals.set(unit.fn.signature.name, unit);
     const first = units[0];
     if (first) {
-      first.bindingProofs = await checkBindings(
-        path,
-        paired,
-        linked,
-        bindingChecks,
-        (target, doc) =>
-          target === identity ? Promise.resolve(units) : load(target, doc),
-      );
-      if (first.spec.topology) checkTopology(first, first.spec.topology);
+      first.bindingProofs = [
+        ...bound.refinements,
+        ...attachSelfOverlays(units, bound.selfOverlays, identity),
+      ];
     }
     visiting.delete(identity);
     loaded.set(identity, units);

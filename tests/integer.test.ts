@@ -379,3 +379,71 @@ Deno.test("JavaScript byte identity does not prove content equality", async () =
     await Deno.remove(root, { recursive: true });
   }
 });
+
+Deno.test("portable BigInt simulations execute multi-seed sweeps in TypeScript and JavaScript", async () => {
+  for (const language of ["ts", "js"] as const) {
+    const passing = await fixture(
+      "checked",
+      "return value;",
+      [
+        "#### Simulate (3 seeds, seed_start: 10)",
+        '- Given @clock = "2026-01-01T00:00:00Z"@',
+        "- @calculate(7) == 7@",
+      ],
+      language,
+    );
+    equal(passing.passed, true);
+    equal(passing.summary.simulations_run, 3);
+
+    const failing = await fixture(
+      "checked",
+      "return value;",
+      [
+        "#### Simulate (2 seeds, seed_start: 10)",
+        "- @calculate(7) == 8@",
+      ],
+      language,
+    );
+    equal(failing.stage, "simulate");
+    equal(failing.diagnostics[0]?.witness?.kind, "simulate");
+    equal(failing.diagnostics[0]?.witness?.seed, 10);
+    equal(failing.diagnostics[0]?.witness?.inputs.value, "7");
+    equal(failing.diagnostics[0]?.witness?.actual, "7");
+  }
+});
+
+Deno.test("portable BigInt simulations preserve 64-bit seeds and reject bad setup or Given violations", async () => {
+  const wide = await fixture("checked", "return value;", [
+    "#### Simulate (1 seed, seed_start: 9223372036854775807)",
+    "- @calculate(7) == 8@",
+  ]);
+  equal(wide.stage, "simulate");
+  equal(
+    JSON.stringify(wide.diagnostics[0]?.witness).includes(
+      '"seed":9223372036854775807',
+    ),
+    true,
+  );
+
+  const seedGiven = await fixture("checked", "return value;", [
+    "#### Simulate (2 seeds, seed_start: 10)",
+    "- Given @seed = 1@",
+    "- @calculate(7) == 7@",
+  ]);
+  equal(seedGiven.stage, "parse");
+
+  const givenViolation = await fixture("checked", "return value;", [
+    "- Given @value > 0@",
+    "#### Simulate (2 seeds, seed_start: 10)",
+    "- @calculate(0) == 0@",
+  ]);
+  equal(givenViolation.stage, "simulate");
+  equal(givenViolation.diagnostics[0]?.witness?.seed, 10);
+
+  const missingCap = await fixture("checked", "return value;", [
+    "#### Simulate (2 seeds, seed_start: 10)",
+    '- Given @db["k"] = "v"@',
+    "- @calculate(7) == 7@",
+  ]);
+  equal(missingCap.stage, "capabilities");
+});

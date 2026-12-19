@@ -5,13 +5,20 @@ import {
   type StaticFunction,
   Unsupported,
 } from "./compiler-syntax.ts";
+import { extractTypedefs } from "./jsdoc.ts";
+import { effectSignature } from "./effect-signature.ts";
 
 type Expression = Deno.lint.Expression;
 type Binding = "url" | "fetch" | "clock" | "response" | "scalar" | "host";
 
-export interface EffectImplementation {
+export interface EffectExport {
   signature: Signature;
   capabilities: Capability[];
+}
+
+export interface EffectImplementation {
+  exports: EffectExport[];
+  extraExports: string[];
 }
 
 class Scope extends Map<string, Binding> {
@@ -253,85 +260,52 @@ function validateResult(
   }
 }
 
-function typename(node: Deno.lint.TypeNode | undefined): string | undefined {
-  if (node?.type === "TSStringKeyword") return "string";
-  if (node?.type === "TSNumberKeyword") return "number";
-  if (node?.type === "TSBooleanKeyword") return "boolean";
-  if (
-    node?.type === "TSTypeReference" && node.typeName.type === "Identifier" &&
-    !node.typeArguments
-  ) {
-    return node.typeName.name;
+function lowerExport(
+  node: Deno.lint.Program,
+  statement: Deno.lint.Statement,
+  name: string,
+  fn: StaticFunction,
+  js: boolean,
+  docTypes: ReadonlyMap<string, string>,
+): EffectExport {
+  const declared = effectSignature(node, statement, name, fn, js, docTypes);
+  const host = declared.parameters.at(-1)?.type === "Host";
+  const bindings: Binding[] = host
+    ? [...declared.parameters.slice(0, -1).map(() => "scalar" as const), "host"]
+    : ["url", "fetch", "clock"];
+  const values = new Scope(
+    declared.parameters.map(({ name }, i) => [name, bindings[i] ?? "scalar"]),
+  );
+  if (fn.async) values.used.add("async");
+  if (!host) {
+    values.used.add("http");
+    values.used.add("clock");
+    values.used.add("alloc");
   }
+  validateStatements(fn, values);
+  return { signature: declared, capabilities: [...values.used] };
 }
 
-function signature(name: string, fn: StaticFunction): Signature {
+function lower(node: Deno.lint.Program, js: boolean): EffectImplementation {
   if (
-    fn.type !== "ArrowFunctionExpression" && fn.generator ||
-    fn.type === "FunctionDeclaration" && fn.declare || fn.typeParameters ||
-    ["URL", "Request"].includes(name) || fn.body?.type !== "BlockStatement" ||
-    fn.params.length > 7
-  ) {
-    throw new Unsupported(
-      fn,
-      "Expected an export with explicit virtual host parameters.",
-    );
-  }
-  const parameters = fn.params.map((param) => {
-    const type = param.type === "Identifier" && !param.optional
-      ? typename(param.typeAnnotation?.typeAnnotation)
-      : undefined;
-    if (!type || param.type !== "Identifier") {
-      throw new Unsupported(
-        param,
-        "Expected required typed virtual host parameters.",
-      );
-    }
-    return { name: param.name, type };
-  });
-  const host = parameters.at(-1)?.type === "Host";
-  if (
-    host
-      ? parameters.slice(0, -1).some(({ type }) =>
-        !["string", "number", "boolean"].includes(type)
-      )
-      : !fn.async ||
-        parameters.map(({ type }) => type).join(",") !== "string,Fetch,Clock"
-  ) {
-    throw new Unsupported(
-      fn,
-      "Expected scalar inputs followed by Host, or URL, Fetch, and Clock.",
-    );
-  }
-  const result = fn.returnType?.typeAnnotation;
-  if (!fn.async) {
-    const returns = typename(result);
-    if (!returns) {
-      throw new Unsupported(fn, "Expected a named virtual host return type.");
-    }
-    return { name, parameters, returns };
-  }
-  const types = result?.type === "TSTypeReference" &&
-      result.typeName.type === "Identifier" &&
-      result.typeName.name === "Promise"
-    ? result.typeArguments?.params
-    : undefined;
-  const type = types?.length === 1 ? typename(types[0]) : undefined;
-  if (!type) {
-    throw new Unsupported(fn, "Expected Promise with one named result type.");
-  }
-  return { name, parameters, returns: `Promise<${type}>` };
-}
-
-function lower(node: Deno.lint.Program): EffectImplementation {
-  if (
-    node.comments.some((comment) =>
+    node.comments.some((c) =>
       /^\s*\/\s*<(?:reference|amd-)|@(?:ts-(?:nocheck|ignore|expect-error|types|self-types)|deno-types)\b/i
-        .test(comment.value)
+        .test(c.value)
     )
   ) throw new Unsupported(node, "Compiler directives are unsupported.");
+  const docTypes = new Map(
+    ["string", "number", "boolean", "Fetch", "Clock", "Host"].map((t) => [
+      t,
+      t,
+    ]),
+  );
+  if (js) {
+    for (const td of extractTypedefs(node)) docTypes.set(td.name, td.name);
+  }
   const localExports = localFunctionExports(node);
-  let exported: ReturnType<typeof namedFunction>;
+  const exports: EffectExport[] = [];
+  const extraExports: string[] = [];
+  let firstError: Unsupported | undefined;
   for (const statement of node.body) {
     const declared = statement.type === "ExportNamedDeclaration"
       ? statement.declaration
@@ -339,38 +313,34 @@ function lower(node: Deno.lint.Program): EffectImplementation {
     if (!declared || declared.type === "TSTypeAliasDeclaration") continue;
     const candidate = namedFunction(declared);
     if (
-      candidate && !exported && (statement.type === "ExportNamedDeclaration" ||
+      !candidate ||
+      !(statement.type === "ExportNamedDeclaration" ||
         localExports.has(candidate.name))
     ) {
-      exported = candidate;
-      continue;
+      throw new Unsupported(
+        statement,
+        "Scenario sources contain aliases and named exports.",
+      );
     }
-    throw new Unsupported(
-      statement,
-      "Scenario sources contain aliases and one named async export.",
-    );
-  }
-  if (!exported) throw new Unsupported(node, "Expected an async export.");
-  const { name, fn } = exported;
-  const declared = signature(name, fn);
-  const host = declared.parameters.at(-1)?.type === "Host";
-  const bindings: Binding[] = host
-    ? [...declared.parameters.slice(0, -1).map(() => "scalar" as const), "host"]
-    : ["url", "fetch", "clock"];
-  const values = new Scope(
-    declared.parameters.map((
-      { name },
-      index,
-    ) => [name, bindings[index] ?? "scalar"]),
-  );
-  if (fn.async) values.used.add("async");
-  if (!host) {
-    for (const capability of ["http", "clock", "alloc"] as const) {
-      values.used.add(capability);
+    try {
+      exports.push(
+        lowerExport(
+          node,
+          statement,
+          candidate.name,
+          candidate.fn,
+          js,
+          docTypes,
+        ),
+      );
+    } catch (error) {
+      if (!(error instanceof Unsupported)) throw error;
+      firstError ??= error;
+      extraExports.push(candidate.name);
     }
   }
-  validateStatements(fn, values);
-  return { signature: declared, capabilities: [...values.used] };
+  if (!exports.length && firstError) throw firstError;
+  return { exports, extraExports };
 }
 
 function validateStatements(
@@ -441,7 +411,9 @@ const plugin: Deno.lint.Plugin = {
             try {
               context.report({
                 node,
-                message: JSON.stringify({ effects: lower(node) }),
+                message: JSON.stringify({
+                  effects: lower(node, context.filename.endsWith(".js")),
+                }),
               });
             } catch (error) {
               if (!(error instanceof Unsupported)) throw error;

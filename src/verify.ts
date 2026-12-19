@@ -33,8 +33,9 @@ import { readMarkdown } from "./read-spec.ts";
 import { readSpec } from "./workspace-spec.ts";
 import { parseFailureExpectation } from "./spec.ts";
 import { assertInterface } from "./interfaces.ts";
+import { declaredImports } from "./imports.ts";
 import { checkSequences } from "./sequence.ts";
-import { collectSpecs, modulePaths } from "./workspace.ts";
+import { collectSpecs, modulePaths, workspaceRoot } from "./workspace.ts";
 
 export interface VerificationReport {
   schema_version: "verifiedmark-report/0.2";
@@ -184,8 +185,7 @@ async function verifySpec(
         fn.scenarios.length || fn.simulations.length
       )
     ) {
-      validateEffectDocument(document);
-      await verifyEffects(temp, path, spec, report);
+      await verifyEffects(temp, path, document, spec, report, reports);
       checked.add(identity);
       return;
     }
@@ -238,6 +238,10 @@ async function verifyIntegerDocument(
   report.summary.examples_checked += result.examples;
   if (result.fuzz) {
     report.summary.fuzz_runs = (report.summary.fuzz_runs ?? 0) + result.fuzz;
+  }
+  if (result.simulations) {
+    report.summary.simulations_run = (report.summary.simulations_run ?? 0) +
+      result.simulations;
   }
   if (result.failure) report.diagnostics.push(result.failure);
   else for (const identity of result.identities) checked.add(identity);
@@ -345,9 +349,16 @@ async function proveUnit(
 async function verifyEffects(
   temp: string,
   path: string,
+  document: SpecDocument,
   spec: Spec,
   report: VerificationReport,
+  reports: ReadonlyMap<string, unknown>,
 ): Promise<void> {
+  if (document.imports.length) {
+    const dir = await Deno.realPath(modulePaths(path).parent || ".");
+    await declaredImports(document, dir, await workspaceRoot(dir), reports);
+  }
+  validateEffectDocument(document);
   report.summary.specs_checked++;
   const result = await runEffects(temp, path, spec);
   if (spec.scenarios.length) {

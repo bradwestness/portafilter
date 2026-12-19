@@ -67,6 +67,13 @@ export async function declaredImports(
     }
     usedPaths.add(path);
     if (/\.(?:ts|js)\.v\.md$/.test(path)) {
+      if (!await regularPath(path)) {
+        throw new VerificationError(
+          "dependencies",
+          `Expected a regular paired file at ${path}.`,
+          entry.line,
+        );
+      }
       paths.set(path, entry);
     } else {
       const spec = document.functions[0];
@@ -264,8 +271,12 @@ export async function checkBindings<T extends LinkedUnit>(
   linked: LinkedModule<T>,
   checked: Set<string>,
   load: Load<T>,
-): Promise<LinkedModule<T>["refinements"]> {
+  selfIdentity?: string,
+): Promise<
+  { refinements: LinkedModule<T>["refinements"]; selfOverlays: Spec[] }
+> {
   const refinements = [...linked.refinements];
+  const selfOverlays: Spec[] = [];
   for (const title of consumer.bindings.keys()) {
     if (linked.bound.has(title)) continue;
     const interfacePath = await resolveNamedSpec(path, title);
@@ -274,6 +285,10 @@ export async function checkBindings<T extends LinkedUnit>(
     const identity = JSON.stringify([interfacePath, implementation.path]);
     if (checked.has(identity)) continue;
     checked.add(identity);
+    if (selfIdentity && implementation.path === selfIdentity) {
+      selfOverlays.push(...implementation.overlays);
+      continue;
+    }
     const units = await load(implementation.path, implementation.document);
     for (const spec of implementation.overlays) {
       refinements.push({
@@ -282,7 +297,18 @@ export async function checkBindings<T extends LinkedUnit>(
       });
     }
   }
-  return refinements;
+  return { refinements, selfOverlays };
+}
+
+export function attachSelfOverlays<T extends LinkedUnit>(
+  units: T[],
+  overlays: readonly Spec[],
+  path: string,
+): LinkedModule<T>["refinements"] {
+  return overlays.map((spec) => ({
+    unit: importedFunction(units, spec.signature.name, path),
+    spec,
+  }));
 }
 
 function importedFunction<T extends LinkedUnit>(

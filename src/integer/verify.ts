@@ -3,6 +3,7 @@ import { callEncoder } from "./calls.ts";
 import { readFixtureBytes } from "../cases.ts";
 import { type BytesValue, byteWitness, isBytes } from "./bytes.ts";
 import { checkFuzzInputs, checkIntegerFuzz, fuzzRuns } from "./fuzz.ts";
+import { checkIntegerSimulations } from "./simulate.ts";
 import { equals, executeRunner, prepareRunner } from "../examples.ts";
 import {
   type Diagnostic,
@@ -57,6 +58,7 @@ interface Result {
   identities: string[];
   examples: number;
   fuzz: number;
+  simulations: number;
   proved: number;
   failure?: Diagnostic;
 }
@@ -75,6 +77,7 @@ export async function verifyIntegers(
     identities: [...new Set(units.map(({ identity }) => identity))],
     examples: 0,
     fuzz: 0,
+    simulations: 0,
     proved: 0,
   };
   for (const unit of units) {
@@ -130,6 +133,24 @@ export async function verifyIntegers(
         : error;
     }
   }
+  for (const [index, unit] of units.entries()) {
+    try {
+      const sim = await checkIntegerSimulations(temp, index, unit);
+      result.simulations += sim.simulations;
+      if (sim.failure) {
+        result.failure = {
+          ...sim.failure,
+          spec: unit.path,
+          target: unit.fn.signature.name,
+        };
+        return result;
+      }
+    } catch (error) {
+      throw error instanceof VerificationError
+        ? error.inSpec(unit.path)
+        : error;
+    }
+  }
   return result;
 }
 
@@ -169,7 +190,7 @@ async function runConcrete(
   return fuzz.failure;
 }
 
-function valid(
+export function valid(
   value: IntegerValue | undefined,
   type: string,
   records: RecordShapes,
@@ -219,7 +240,7 @@ function exampleInput(
   return Object.fromEntries(entries);
 }
 
-function generate(value: IntegerValue): string {
+export function generate(value: IntegerValue): string {
   if (value === null) return "null";
   if (isBytes(value)) return `new Uint8Array(${JSON.stringify(value.bytes)})`;
   if (typeof value === "string") return `BigInt(${JSON.stringify(value)})`;
@@ -231,7 +252,7 @@ function generate(value: IntegerValue): string {
   }}`;
 }
 
-function flattened(
+export function flattened(
   inputs: Record<string, IntegerValue>,
 ): [string, IntegerScalar | BytesValue][] {
   return Object.entries(inputs).flatMap<[string, IntegerScalar | BytesValue]>((
@@ -247,7 +268,7 @@ function flattened(
   );
 }
 
-function satisfiesInvariant(
+export function satisfiesInvariant(
   spec: Spec,
   width: number,
   constraints: Invariants,
@@ -375,7 +396,7 @@ function matchExample(actual: IntegerValue, expected: IntegerValue): boolean {
   return equals(actual, expected);
 }
 
-function exampleValue(
+export function exampleValue(
   value: IntegerValue | undefined,
 ): import("../model.ts").Value | undefined {
   return isBytes(value) ? byteWitness(value) : value;

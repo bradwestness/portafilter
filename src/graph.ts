@@ -17,8 +17,12 @@ import {
   VerificationError,
 } from "./model.ts";
 import { readSpec } from "./workspace-spec.ts";
-import { refinementContracts } from "./interfaces.ts";
 import {
+  overlayInterfaces,
+  resolveImplementedInterfaces,
+} from "./interfaces.ts";
+import {
+  attachSelfOverlays,
   checkBindings,
   declaredImports,
   type ImportLink,
@@ -253,12 +257,54 @@ export async function loadGraph(
     if (module.imports.length) {
       await Deno.writeTextFile(snapshot, linked.source);
     }
+    if (first.topology) {
+      checkTopology(
+        {
+          path,
+          basename,
+          dependencies: linked.imports,
+          attestedDependencies: imports.attestedDependencies,
+        },
+        first.topology,
+      );
+    }
+    const selfSpec = identity + ".v.md";
+    const bound = await checkBindings(
+      path,
+      paired,
+      linked,
+      bindingChecks,
+      load,
+      selfSpec,
+    );
+    const implemented = await resolveImplementedInterfaces(path, paired);
     await checkSnapshot(temp, snapshot);
+    if (first.permissions.some((capability) => capability !== "alloc")) {
+      throw new VerificationError(
+        "capabilities",
+        "Pure proof modules support only pure or alloc.",
+      );
+    }
+    const probe: Unit = {
+      path,
+      identity: selfSpec,
+      basename,
+      runnerModule,
+      spec: first,
+      fn: module.exports[0] ??
+        { signature: first.signature, cases: [], otherwise: { kind: "unit" } },
+      module,
+      dependencies: linked.imports,
+      bindingProofs: [],
+      document: paired,
+      refinements: [],
+    };
+    validateCalls(probe);
     const units = matchExports(paired, module, artifact).map((
       { spec, fn },
     ) => ({
       path,
-      identity: identity + ".v.md",
+      identity: selfSpec,
       basename,
       runnerModule,
       spec,
@@ -274,28 +320,14 @@ export async function loadGraph(
     if (!unit) {
       throw new VerificationError("export", "Expected a function export.");
     }
-    unit.bindingProofs = await checkBindings(
-      path,
-      paired,
-      linked,
-      bindingChecks,
-      (target, doc) =>
-        target === identity + ".v.md"
-          ? Promise.resolve(units)
-          : load(target, doc),
-    );
-    if (first.topology) checkTopology(unit, first.topology);
-    const refinements = await refinementContracts(path, paired);
+    unit.bindingProofs = [
+      ...bound.refinements,
+      ...attachSelfOverlays(units, bound.selfOverlays, selfSpec),
+    ];
+    const refinements = overlayInterfaces(paired, implemented);
     for (const item of units) {
       item.refinements = refinements.get(item.fn.signature.name) ?? [];
     }
-    if (first.permissions.some((capability) => capability !== "alloc")) {
-      throw new VerificationError(
-        "capabilities",
-        "Pure proof modules support only pure or alloc.",
-      );
-    }
-    validateCalls(unit);
     visiting.delete(identity);
     loaded.set(identity, units);
     ordered.push(...units);

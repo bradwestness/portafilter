@@ -1,12 +1,17 @@
 import { body } from "./lower-expression.ts";
 import {
   importBindings,
-  jsSignature,
   localFunctionExports,
   namedFunction,
   type StaticFunction,
   Unsupported,
 } from "../compiler-syntax.ts";
+import {
+  extractTypedefs,
+  recordTypedef,
+  resolveJsSignature,
+  resolveOptionDocType,
+} from "../jsdoc.ts";
 import type { Binding, Signature } from "../model.ts";
 import type { Expression, RecordShapes } from "./expression.ts";
 
@@ -17,6 +22,17 @@ type Function = StaticFunction;
 const portableDocTypes = new Map([
   ["bigint", "i64"],
   ["boolean", "boolean"],
+  ["Uint8Array", "bytes"],
+]);
+const reservedRecordNames = new Set([
+  "i32",
+  "i64",
+  "BigInt",
+  "Number",
+  "Uint8Array",
+  "boolean",
+  "bytes",
+  "result",
 ]);
 
 export interface IntegerFunction {
@@ -104,6 +120,8 @@ function declaration(
   fn: Function,
   aliases: Set<string>,
   js: boolean,
+  docTypes: ReadonlyMap<string, string>,
+  recordNames: ReadonlySet<string>,
 ): IntegerFunction {
   if (
     ["BigInt", "Number", "Uint8Array"].includes(name) ||
@@ -113,7 +131,14 @@ function declaration(
     return unsupported(fn, "Expected a named synchronous integer function.");
   }
   const signature = js
-    ? jsSignature(program, statement, name, fn, portableDocTypes)
+    ? resolveJsSignature(
+      program,
+      statement,
+      name,
+      fn,
+      (raw) => docTypes.get(raw),
+      (raw) => resolveOptionDocType(raw, docTypes, recordNames),
+    )
     : tsSignature(name, fn, aliases);
   if (
     signature.parameters.some(({ name }) =>
@@ -152,18 +177,7 @@ function namedRecord(
     statement.typeAnnotation.type !== "TSTypeLiteral"
   ) return;
   const name = statement.id.name;
-  if (
-    [
-      "i32",
-      "i64",
-      "BigInt",
-      "Number",
-      "Uint8Array",
-      "boolean",
-      "bytes",
-      "result",
-    ].includes(name)
-  ) {
+  if (reservedRecordNames.has(name)) {
     return unsupported(statement, "Record uses a reserved portable type name.");
   }
   const fields = new Map<string, string>();
@@ -202,6 +216,47 @@ function namedRecord(
   return [name, Object.fromEntries(fields)];
 }
 
+function jsTypes(program: Deno.lint.Program): {
+  docTypes: Map<string, string>;
+  records: Map<string, Record<string, string>>;
+} {
+  const docTypes = new Map(portableDocTypes);
+  const fieldPrimitives = new Map([["bigint", "i64"], ["boolean", "boolean"]]);
+  const records = new Map<string, Record<string, string>>();
+  const typedefs = extractTypedefs(program);
+  for (const typedef of typedefs) {
+    if (typedef.name === "i32" || typedef.name === "i64") {
+      if (typedef.body !== "bigint") {
+        unsupported(
+          typedef.comment,
+          "Integer sources support named function exports and portable bigint aliases.",
+        );
+      }
+      docTypes.set(typedef.name, typedef.name);
+      fieldPrimitives.set(typedef.name, typedef.name);
+    }
+  }
+  for (const typedef of typedefs) {
+    if (typedef.name === "i32" || typedef.name === "i64") continue;
+    if (reservedRecordNames.has(typedef.name)) {
+      unsupported(
+        typedef.comment,
+        "Record uses a reserved portable type name.",
+      );
+    }
+    const fields = recordTypedef(typedef, fieldPrimitives);
+    if (!fields) {
+      unsupported(
+        typedef.comment,
+        "Integer sources support named function exports and portable bigint aliases.",
+      );
+    }
+    records.set(typedef.name, fields);
+    docTypes.set(typedef.name, typedef.name);
+  }
+  return { docTypes, records };
+}
+
 function lower(program: Deno.lint.Program, js: boolean): IntegerModule {
   const directive = program.comments.find((comment) =>
     /^\s*\/\s*<(?:reference|amd-)|@(?:ts-(?:nocheck|ignore|expect-error|types|self-types)|deno-types)\b/i
@@ -213,11 +268,16 @@ function lower(program: Deno.lint.Program, js: boolean): IntegerModule {
   const aliases = new Set(
     program.body.flatMap((item) => integerAlias(item) ?? []),
   );
-  const records = new Map(program.body.flatMap((item) => {
-    const record = namedRecord(item, aliases);
-    return record ? [record] : [];
-  }));
-  const types = new Set([...aliases, ...records.keys()]);
+  const jsDeclared = js ? jsTypes(program) : undefined;
+  const records = jsDeclared
+    ? jsDeclared.records
+    : new Map(program.body.flatMap((item) => {
+      const record = namedRecord(item, aliases);
+      return record ? [record] : [];
+    }));
+  const docTypes = jsDeclared?.docTypes ?? portableDocTypes;
+  const recordNames = new Set(records.keys());
+  const types = new Set([...aliases, ...recordNames]);
   const functions: IntegerFunction[] = [];
   const imports: Binding[] = [];
   const localExports = localFunctionExports(program);
@@ -245,7 +305,16 @@ function lower(program: Deno.lint.Program, js: boolean): IntegerModule {
       );
     }
     functions.push(
-      declaration(program, statement, item.name, item.fn, types, js),
+      declaration(
+        program,
+        statement,
+        item.name,
+        item.fn,
+        types,
+        js,
+        docTypes,
+        recordNames,
+      ),
     );
   }
   return { functions, imports, records: Object.fromEntries(records) };

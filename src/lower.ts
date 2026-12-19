@@ -1,11 +1,15 @@
 import {
   importBindings,
-  jsSignature,
   localFunctionExports,
   namedFunction,
   type StaticFunction,
   Unsupported,
 } from "./compiler-syntax.ts";
+import {
+  extractTypedefs,
+  resolveJsSignature,
+  stringUnionTypedef,
+} from "./jsdoc.ts";
 import { decodeLiteral } from "./string-literal.ts";
 import { lowerStringCondition } from "./lower-string.ts";
 import type {
@@ -205,7 +209,7 @@ function typeName(node: Deno.lint.TypeNode | undefined): string | undefined {
 }
 
 const primitiveDocTypes = new Map(
-  ["string", "number", "boolean"].map((type) => [type, type]),
+  ["string", "number", "boolean", "void"].map((type) => [type, type]),
 );
 
 function tsParameter(node: Fn["params"][number]): Parameter {
@@ -228,6 +232,7 @@ function signature(
   name: string,
   fn: Fn,
   js: boolean,
+  docTypes: ReadonlyMap<string, string>,
 ): Signature {
   if (
     !fn.body || fn.type === "FunctionDeclaration" && fn.declare || fn.async ||
@@ -239,7 +244,16 @@ function signature(
       "Expected a named synchronous function with up to six parameters.",
     );
   }
-  if (js) return jsSignature(program, statement, name, fn, primitiveDocTypes);
+  if (js) {
+    return resolveJsSignature(
+      program,
+      statement,
+      name,
+      fn,
+      (raw) => (raw === "void" ? undefined : docTypes.get(raw)),
+      (raw) => docTypes.get(raw),
+    );
+  }
   const returns = typeName(fn.returnType?.typeAnnotation);
   if (!returns) {
     throw new Unsupported(
@@ -306,8 +320,9 @@ function lowerFunction(
   name: string,
   fn: Fn,
   js: boolean,
+  docTypes: ReadonlyMap<string, string>,
 ): Implementation {
-  const declared = signature(program, statement, name, fn, js);
+  const declared = signature(program, statement, name, fn, js, docTypes);
   const names = new Set(declared.parameters.map(({ name }) => name));
   if (fn.body && fn.body.type !== "BlockStatement") {
     return {
@@ -353,6 +368,14 @@ function declarations(program: Deno.lint.Program, js: boolean): Module {
   const helpers: Implementation[] = [];
   const imports: Binding[] = [];
   const aliases = new Map<string, string[]>();
+  const docTypes = new Map(primitiveDocTypes);
+  if (js) {
+    for (const typedef of extractTypedefs(program)) {
+      docTypes.set(typedef.name, typedef.name);
+      const values = stringUnionTypedef(typedef.body);
+      if (values) aliases.set(typedef.name, values);
+    }
+  }
   const localExports = localFunctionExports(program);
   for (const statement of program.body) {
     const node = statement.type === "ExportNamedDeclaration"
@@ -378,6 +401,7 @@ function declarations(program: Deno.lint.Program, js: boolean): Module {
         declaration.name,
         declaration.fn,
         js,
+        docTypes,
       );
       if (
         statement.type === "ExportNamedDeclaration" ||

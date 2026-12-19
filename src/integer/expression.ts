@@ -1,3 +1,4 @@
+import type { Fixture } from "../model.ts";
 import type { BytesValue } from "./bytes.ts";
 
 export type Operator =
@@ -85,11 +86,25 @@ export interface IntegerFuzz {
   properties: { line: number; condition: Expression }[];
 }
 
+export interface IntegerSimulation {
+  line: number;
+  seeds: number;
+  start: bigint;
+  clock: number;
+  fixtures: Fixture[];
+  properties: {
+    line: number;
+    args: IntegerCell[];
+    condition: Expression;
+  }[];
+}
+
 export interface IntegerSpec {
   requires: { line: number; condition: Expression }[];
   ensures: { line: number; when?: Expression; condition: Expression }[];
   examples: IntegerExample[];
   fuzz: IntegerFuzz[];
+  simulations: IntegerSimulation[];
 }
 
 export function binary(

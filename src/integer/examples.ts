@@ -68,7 +68,7 @@ export function integerExamples(
   return rows.map((row) => example(row, columns, required, constants, types));
 }
 
-function recordValue(
+export function recordValue(
   text: string,
   line: number,
   type: string,
@@ -140,7 +140,7 @@ function example(
   };
 }
 
-function exampleScalar(
+export function exampleScalar(
   text: string,
   line: number,
   constants: ReadonlyMap<string, Expression>,
