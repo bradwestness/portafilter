@@ -63,7 +63,7 @@ export interface VerificationReport {
   };
 }
 
-const version = "0.3.0";
+const version = "0.4.0";
 
 async function verifyUnit(
   temp: string,

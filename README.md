@@ -63,7 +63,7 @@ deno task package:check
 ```
 
 The [Core conformance matrix](docs/core-conformance.md) records which
-gates run today against the VerifiedMark Core `0.3` draft (`verifiedmark-core/0.3` and
+gates Portafilter `v0.4.0` runs against frozen VerifiedMark `v0.3.0` (`verifiedmark-core/0.3` and
 `verifiedmark-ts/0.2`). Verification reports conform to
 [`verifiedmark-report/0.3`](https://verifiedmark.westness.cc/schemas/verify-report.v0.3.schema.json)
 with per-subject `evidence[]` and identify the execution profile as partial.

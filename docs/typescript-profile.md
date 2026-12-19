@@ -1,9 +1,9 @@
 # VerifiedMark TypeScript profile
 
-**Status:** Frozen `verifiedmark-ts/0.1` ([VerifiedMark `v0.2.4`](https://github.com/bradwestness/verifiedmark/blob/v0.2.4/profiles/typescript.md) · [canonical spec](https://github.com/bradwestness/verifiedmark/blob/main/profiles/typescript.md))\
-**Profile ID:** `verifiedmark-ts/0.1`\
-**Tool release:** [Portafilter `v0.3.0`](https://github.com/bradwestness/portafilter/releases/tag/v0.3.0) ([JSR `@bradwestness/portafilter`](https://jsr.io/@bradwestness/portafilter))\
-**Core baseline:** [VerifiedMark Core 0.2](https://github.com/bradwestness/verifiedmark/blob/v0.2.0/SPEC.md) (`verifiedmark-core/0.2`)
+**Status:** Frozen `verifiedmark-ts/0.2` ([VerifiedMark `v0.3.0`](https://github.com/bradwestness/verifiedmark/blob/v0.3.0/profiles/typescript.md) · [canonical spec](https://github.com/bradwestness/verifiedmark/blob/main/profiles/typescript.md))\
+**Profile ID:** `verifiedmark-ts/0.2`\
+**Tool release:** [Portafilter `v0.4.0`](https://github.com/bradwestness/portafilter/releases/tag/v0.4.0) ([JSR `@bradwestness/portafilter`](https://jsr.io/@bradwestness/portafilter))\
+**Core baseline:** [VerifiedMark Core 0.3](https://github.com/bradwestness/verifiedmark/blob/v0.3.0/SPEC.md) (`verifiedmark-core/0.3`)
 
 Pair `name.ts.v.md` with `name.ts` and `name.js.v.md` with `name.js`.
 A Behavior section declares every named runtime function export. TypeScript
@@ -155,15 +155,18 @@ spec paths and further attenuate their permissions. Resolved artifacts must
 be regular files within the workspace. A foreign dependency (`.rs.v.md`,
 `.cs.v.md`, `.wasm.v.md`, `.trn.v.md`, `.py.v.md`, `.go.v.md`) requires a
 trusted passing report from the matching profile and the exact SHA-256 or BLAKE3
-digest of the imported Markdown. Portafilter emits `digests` (`sha256:<64 hex>`)
-for verified specifications in its JSON reports. Supply foreign reports through
-`verify(paths, { foreignAttestations })` or `--attestations=FILE`. The
-attestation file is a JSON array of objects with a `spec` path relative to
+digest of the imported Markdown in a `verifiedmark-report/0.3` `evidence[]`
+entry (`eligible: true`, matching `core`, `profile`, `spec_digest`,
+`checked_inputs`, and `effective_policy`). Portafilter emits `digests`
+(`sha256:<64 hex>`) and per-subject `evidence[]` for verified specifications in
+its JSON reports. Supply foreign reports through sibling `<spec>.verified.json`
+sidecars, `verify(paths, { foreignAttestations })`, or `--attestations=FILE`.
+The attestation file is a JSON array of objects with a `spec` path relative to
 the current directory and a `report` object.
 
 An executable `.wasm` import additionally requires an import-free artifact
-with the exact digest in that same report's `extensions.artifact_digests`
-map. Keys are workspace-relative artifact paths. The foreign spec declares
+whose digest and ABI match `evidence[].artifact.digest` and
+`evidence[].artifact.abi` in that same report. The foreign spec declares
 `pure`, an explicit overflow mode, and an unconditional result equality.
 The ABI supports `bool`, `i32`, and `i64` with ordinary WebAssembly function
 exports. The trusted producer's receipt is the evidence for the foreign
@@ -190,7 +193,6 @@ A negative specimen may declare an expected verification stage and diagnostic su
 
 Use the paired sources under `conformance/valid` and `conformance/invalid` for
 positive and negative implementation tests. A tool must fail closed on Core
-constructs and profile features it does not implement. This profile reference
-describes [Portafilter `v0.3.0`](https://github.com/bradwestness/portafilter/releases/tag/v0.3.0)
+constructs and profile features it does not implement. This profile reference describes [Portafilter `v0.4.0`](https://github.com/bradwestness/portafilter/releases/tag/v0.4.0)
 ([`jsr:@bradwestness/portafilter`](https://jsr.io/@bradwestness/portafilter))
-implementing frozen `verifiedmark-ts/0.1` as published in VerifiedMark `v0.2.4`.
+implementing frozen `verifiedmark-ts/0.2` as published in VerifiedMark `v0.3.0`.

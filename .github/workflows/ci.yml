@@ -90,7 +90,7 @@ jobs:
         with:
           repository: bradwestness/verifiedmark
           path: .verifiedmark-profile
-          ref: f123861bc2d4a1dc87532f2a4efddd94caabbf10 # VerifiedMark Core 0.3 draft
+          ref: ba12cc5e6ac998ab6c8b5eb27753b5fff56a3025 # VerifiedMark v0.3.0
       - if: steps.changes.outputs.run_full == 'true'
         run: deno task conformance:reports .verifiedmark-profile .verifiedmark-profile
       - name: Check the shared TypeScript and checked JavaScript boundary
