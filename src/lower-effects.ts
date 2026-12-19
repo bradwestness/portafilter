@@ -7,6 +7,7 @@ import {
 } from "./compiler-syntax.ts";
 import { extractTypedefs } from "./jsdoc.ts";
 import { effectSignature } from "./effect-signature.ts";
+import { isModeledThrow } from "./effect-throw.ts";
 
 type Expression = Deno.lint.Expression;
 type Binding = "url" | "fetch" | "clock" | "response" | "scalar" | "host";
@@ -229,6 +230,14 @@ function validateResult(
   values: Scope,
 ): void {
   if (
+    node.type === "ThrowStatement" && node.argument &&
+    isModeledThrow(
+      node.argument,
+      (name) => values.has(name),
+      (expr) => scalar(expr, values),
+    )
+  ) return;
+  if (
     node.type === "ReturnStatement" && node.argument &&
     scalar(node.argument, values)
   ) return;
@@ -343,43 +352,89 @@ function lower(node: Deno.lint.Program, js: boolean): EffectImplementation {
   return { exports, extraExports };
 }
 
-function validateStatements(
-  fn: StaticFunction,
+function validateBlock(
+  statements: readonly Deno.lint.Statement[],
+  values: Scope,
+  requireTail: boolean,
+): void {
+  for (let i = 0; i < statements.length; i++) {
+    const stmt = statements[i]!;
+    const isLast = i === statements.length - 1;
+    if (stmt.type === "ReturnStatement" || stmt.type === "ThrowStatement") {
+      if (!isLast) {
+        throw new Unsupported(stmt, "Return or throw must end a block.");
+      }
+      validateResult(stmt, values);
+      return;
+    }
+    if (isLast && requireTail) {
+      validateResult(stmt, values);
+      return;
+    }
+    if (stmt.type === "VariableDeclaration") {
+      declareLocal(stmt, values);
+    } else if (
+      stmt.type === "ExpressionStatement" &&
+      hostCall(stmt.expression, values, "write")
+    ) {
+      continue;
+    } else if (
+      stmt.type === "IfStatement" && !stmt.alternate &&
+      scalar(stmt.test, values)
+    ) {
+      validateBranch(stmt, values);
+    } else if (
+      stmt.type === "TryStatement" && !stmt.finalizer &&
+      stmt.handler && !stmt.handler.param
+    ) {
+      for (const body of [stmt.block.body, stmt.handler.body.body]) {
+        const inner = new Scope(values);
+        validateBlock(body, inner, false);
+        for (const cap of inner.used) values.used.add(cap);
+      }
+    } else {
+      throw new Unsupported(
+        stmt,
+        "Expected a checked local binding, virtual host write, or early return.",
+      );
+    }
+  }
+}
+
+function validateBranch(
+  statement: Deno.lint.IfStatement,
   values: Scope,
 ): void {
-  const statements = fn.body?.type === "BlockStatement" ? fn.body.body : [];
-  const tail = statements.at(-1);
-  if (!tail) throw new Unsupported(fn, "Expected a final return.");
-  for (const statement of statements.slice(0, -1)) {
-    if (statement.type === "VariableDeclaration") {
-      declareLocal(statement, values);
-      continue;
-    }
-    if (
-      statement.type === "ExpressionStatement" &&
-      hostCall(statement.expression, values, "write")
-    ) continue;
-    if (
-      statement.type === "IfStatement" && !statement.alternate &&
-      scalar(statement.test, values)
-    ) {
-      const branch = statement.consequent;
-      const result =
-        branch.type === "BlockStatement" && branch.body.length === 1
-          ? branch.body[0]
-          : branch;
-      if (!result) {
-        throw new Unsupported(statement, "Expected a return from the branch.");
-      }
-      validateResult(result, values);
-      continue;
-    }
+  const branch = statement.consequent;
+  if (branch.type !== "BlockStatement") {
+    validateResult(branch, values);
+    return;
+  }
+  const tail = branch.body.at(-1);
+  if (!tail) {
     throw new Unsupported(
       statement,
-      "Expected a checked local binding, virtual host write, or early return.",
+      "Expected a return or throw from the branch.",
     );
   }
+  for (const stmt of branch.body.slice(0, -1)) {
+    if (
+      stmt.type !== "ExpressionStatement" ||
+      !hostCall(stmt.expression, values, "write")
+    ) {
+      throw new Unsupported(
+        stmt,
+        "Only virtual host writes may precede a branch return or throw.",
+      );
+    }
+  }
   validateResult(tail, values);
+}
+
+function validateStatements(fn: StaticFunction, values: Scope): void {
+  const statements = fn.body?.type === "BlockStatement" ? fn.body.body : [];
+  if (!statements.length) throw new Unsupported(fn, "Expected a final return.");
+  validateBlock(statements, values, true);
 }
 
 export const pluginName = "portafilter-effects";

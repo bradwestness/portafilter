@@ -7,8 +7,11 @@ import {
 import type {
   Diagnostic,
   RawReplaySeed,
+  Scalar,
   Scenario,
+  ScenarioStep,
   Simulation,
+  SimulationItem,
   Spec,
   Value,
 } from "./model.ts";
@@ -24,13 +27,23 @@ export type VirtualRun =
   >
   & { seed: number | bigint };
 
+export interface ModeledFault {
+  name?: string;
+  code?: string;
+  message: string;
+  raw: string;
+}
+
 export interface StepOutcome {
   value?: Value;
   calls: { method: string; url: string; body?: number[] }[];
+  lastCalls?: { method: string; url: string; body?: number[] }[];
+  hasInvoked?: boolean;
   stdout: string;
   storage: Record<"db" | "fs", Record<string, string>>;
   clock: number;
   error?: string;
+  fault?: ModeledFault;
 }
 
 interface SeedPlan {
@@ -49,15 +62,21 @@ export function simulationRuns(simulations: Simulation[]): SeedPlan[] {
   }
   const plans: SeedPlan[] = [];
   for (const simulation of simulations) {
+    const steps: ScenarioStep[] = [];
+    for (const item of simulation.items) {
+      if (item.kind === "let" || item.args !== undefined) {
+        steps.push({
+          kind: "invoke",
+          args: item.kind === "let" ? item.args : item.args!,
+          line: item.line,
+        });
+      }
+    }
     const run: VirtualRun = {
       clock: simulation.clock,
       seed: simulation.start,
       fixtures: simulation.fixtures,
-      steps: simulation.properties.map(({ args, line }) => ({
-        kind: "invoke",
-        args,
-        line,
-      })),
+      steps,
     };
     const first = plans.length;
     for (let index = 0; index < simulation.seeds; index++) {
@@ -73,36 +92,91 @@ function failed(
   spec: Spec,
   plan: SeedPlan,
   message: string,
-  index?: number,
+  item?: SimulationItem,
   actual?: Value,
+  env?: Readonly<Record<string, Scalar>>,
 ): Diagnostic {
-  const property = index === undefined
-    ? undefined
-    : plan.simulation.properties[index];
+  const args = item?.args;
+  const inputs = args
+    ? Object.fromEntries(
+      args.map((value, index) => [
+        spec.signature.parameters[index]?.name ?? String(index),
+        value,
+      ]),
+    )
+    : (env ? { ...env } : {});
   return {
     stage: "simulate",
     severity: "error",
-    line: property?.line ?? plan.simulation.line,
+    line: item?.line ?? plan.simulation.line,
     message,
     witness: {
       kind: "simulate",
       seed: plan.seed > BigInt(Number.MAX_SAFE_INTEGER)
         ? json.rawJSON(String(plan.seed))
         : Number(plan.seed),
-      inputs: property
-        ? Object.fromEntries(
-          property.args.map((
-            value,
-            index,
-          ) => [
-            spec.signature.parameters[index]?.name ?? String(index),
-            value,
-          ]),
-        )
-        : {},
+      inputs,
       actual,
     },
   };
+}
+
+function bindValue(
+  env: Record<string, Scalar>,
+  name: string,
+  value: Value,
+): void {
+  if (
+    typeof value === "string" || typeof value === "number" ||
+    typeof value === "boolean"
+  ) {
+    env[name] = value;
+  } else if (
+    value !== null && typeof value === "object" && !Array.isArray(value)
+  ) {
+    for (const [field, item] of Object.entries(value)) {
+      env[`${name}.${field}`] = item;
+    }
+  }
+}
+
+function checkInvocation(
+  spec: Spec,
+  plan: SeedPlan,
+  item: SimulationItem,
+  args: readonly Scalar[],
+  outcome: StepOutcome | undefined,
+): { value?: Value; failure?: Diagnostic } {
+  const inputs = positionalInputs(spec.signature, args);
+  if (!checkContractGiven(spec, inputs)) {
+    return {
+      failure: failed(
+        spec,
+        plan,
+        "Simulation input violates a Given clause.",
+        item,
+      ),
+    };
+  }
+  if (
+    !outcome || outcome.error || outcome.fault || outcome.value === undefined
+  ) {
+    return {
+      failure: failed(
+        spec,
+        plan,
+        outcome?.error ?? outcome?.fault?.raw ??
+          "Simulation invocation failed.",
+        item,
+        outcome?.value,
+      ),
+    };
+  }
+  const contractErr = checkContractReturns(spec, inputs, outcome.value);
+  if (contractErr) {
+    return { failure: failed(spec, plan, contractErr, item, outcome.value) };
+  }
+  return { value: outcome.value };
 }
 
 function checkProperties(
@@ -110,43 +184,47 @@ function checkProperties(
   plan: SeedPlan,
   outcomes: StepOutcome[],
 ): Diagnostic | undefined {
-  for (const [index, property] of plan.simulation.properties.entries()) {
-    const inputs = positionalInputs(spec.signature, property.args);
-    if (!checkContractGiven(spec, inputs)) {
-      return failed(
+  const env: Record<string, Scalar> = {};
+  let cursor = 0;
+  for (const item of plan.simulation.items) {
+    if (item.kind === "let") {
+      const checked = checkInvocation(
         spec,
         plan,
-        "Simulation input violates a Given clause.",
-        index,
+        item,
+        item.args,
+        outcomes[cursor++],
       );
+      if (checked.failure) return checked.failure;
+      bindValue(env, item.name, checked.value ?? null);
+      continue;
     }
-    const outcome = outcomes[index];
-    if (!outcome || outcome.error || outcome.value === undefined) {
-      return failed(
+    let result: Value | undefined;
+    if (item.args !== undefined) {
+      const checked = checkInvocation(
         spec,
         plan,
-        outcome?.error ?? "Simulation property failed.",
-        index,
-        outcome?.value,
+        item,
+        item.args,
+        outcomes[cursor++],
       );
+      if (checked.failure) return checked.failure;
+      result = checked.value;
     }
     try {
-      const contractErr = checkContractReturns(spec, inputs, outcome.value);
-      if (contractErr) {
-        return failed(spec, plan, contractErr, index, outcome.value);
-      }
-      if (!evaluate(property.condition, {}, outcome.value)) {
+      if (!evaluate(item.condition, env, result)) {
         return failed(
           spec,
           plan,
           "Simulation property failed.",
-          index,
-          outcome.value,
+          item,
+          result,
+          env,
         );
       }
     } catch (error) {
       if (!(error instanceof VerificationError)) throw error;
-      return failed(spec, plan, error.message, index, outcome.value);
+      return failed(spec, plan, error.message, item, result, env);
     }
   }
 }

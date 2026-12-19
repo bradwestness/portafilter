@@ -1,3 +1,4 @@
+import { checkSequenceBindings } from "./sequence-parse.ts";
 import { checkTopology } from "./topology.ts";
 import {
   modulePaths,
@@ -268,6 +269,11 @@ export async function loadGraph(
         first.topology,
       );
     }
+    checkSequenceBindings(paired.sequences, {
+      path,
+      document: paired,
+      dependencies: linked.imports,
+    });
     const selfSpec = identity + ".v.md";
     const bound = await checkBindings(
       path,

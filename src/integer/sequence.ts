@@ -1,6 +1,10 @@
 import { readFixtureBytes } from "../cases.ts";
 import { executeRunner, prepareRunner } from "../examples.ts";
 import { type Diagnostic, VerificationError } from "../model.ts";
+import {
+  collectModuleTitles,
+  parseSequenceDiagram,
+} from "../sequence-parse.ts";
 import { parseError, type SourceLine } from "../spec-blocks.ts";
 import { parseValue } from "../spec-syntax.ts";
 import { decodeValue, evaluateInteger } from "./evaluate.ts";
@@ -26,112 +30,35 @@ import {
   witnessInput,
 } from "./verify.ts";
 
-const fence = String.fromCharCode(96).repeat(3);
-const callPattern = /^(\w+)\s*->>\s*(\w+):\s*(\w+)\((.*)\)$/;
-const replyPattern = /^(\w+)\s*-->>\s*(\w+):\s*(.+)$/;
-
-function sequenceBody(
-  heading: SourceLine,
-  lines: SourceLine[],
-): { seed: number; body: SourceLine[] } {
-  const rawSeed = /^- Seed: (\d+)$/.exec(lines[0]?.text ?? "")?.[1];
-  const seed = Number(rawSeed ?? 0);
-  if (rawSeed !== undefined) {
-    if (!Number.isSafeInteger(seed)) {
-      parseError(heading, "Sequence seed exceeds the safe integer range.");
-    }
-    lines = lines.slice(1);
-  }
-  const [open, kind, ...body] = lines;
-  if (
-    open?.text !== fence + "mermaid" || kind?.text !== "sequenceDiagram" ||
-    body.pop()?.text !== fence
-  ) return parseError(heading, "Expected a fenced Mermaid sequenceDiagram.");
-  return { seed, body };
-}
-
-function declareParticipant(
-  line: SourceLine,
-  participants: Map<string, string | undefined>,
-): boolean {
-  const [, name, title] =
-    /^participant (\w+)(?: as ([A-Za-z0-9_-]+(?:\/[A-Za-z0-9_-]+)*))?$/.exec(
-      line.text,
-    ) ?? [];
-  if (!name) return false;
-  if (participants.has(name)) {
-    parseError(line, "A sequence participant can be declared only once.");
-  }
-  participants.set(name, title);
-  return true;
-}
-
-function parseStdout(
-  line: SourceLine,
-  call: IntegerSequenceCall | undefined,
-): void {
-  const [, receiver, text] =
-    /^Note (?:left of|right of|over) (\w+): stdout (.+)$/.exec(line.text) ?? [];
-  if (
-    !text || !call || receiver !== call.receiver || call.stdout !== undefined
-  ) {
-    parseError(
-      line,
-      "Expected a supported sequence call, participant, or stdout check.",
-    );
-  }
-  const value = parseValue(text, line.line);
-  if (typeof value !== "string") parseError(line, "Expected text for stdout.");
-  call.stdout = value;
-}
-
 export function parseIntegerSequence(
   heading: SourceLine,
   lines: SourceLine[],
 ): IntegerSequence {
-  const calls: IntegerSequenceCall[] = [];
-  const participants = new Map<string, string | undefined>();
-  let pending:
-    | { from: string; to: string; step: IntegerSequenceCall }
-    | undefined;
-  const { body, seed } = sequenceBody(heading, lines);
-  for (const line of body) {
-    if (pending) {
-      const [, sender, receiver, value] = replyPattern.exec(line.text) ?? [];
-      if (sender !== pending.to || receiver !== pending.from || !value) {
-        parseError(line, "Expected a matching sequence return.");
+  const { seed, participants, calls: rawCalls } = parseSequenceDiagram(
+    heading,
+    lines,
+  );
+  const calls: IntegerSequenceCall[] = rawCalls.map((raw) => {
+    let stdout: string | undefined;
+    if (raw.rawStdout !== undefined) {
+      const value = parseValue(raw.rawStdout, raw.stdoutLine ?? raw.line);
+      if (typeof value !== "string") {
+        parseError(
+          { text: raw.rawStdout, line: raw.stdoutLine ?? raw.line },
+          "Expected text for stdout.",
+        );
       }
-      if (value !== "_" && value !== "any") {
-        pending.step.rawExpected = value.trim();
-      }
-      calls.push(pending.step);
-      pending = undefined;
-      continue;
+      stdout = value;
     }
-    const match = callPattern.exec(line.text);
-    if (match) {
-      const [, from = "", to = "", name = "", rawArgs = ""] = match;
-      pending = {
-        from,
-        to,
-        step: { name, receiver: to, line: line.line, rawArgs },
-      };
-    } else if (!declareParticipant(line, participants)) {
-      parseStdout(line, calls.at(-1));
-    }
-  }
-  if (pending || !calls.length) {
-    parseError(heading, "A sequence needs at least one call and its return.");
-  }
-  const receivers = new Set(calls.map(({ receiver }) => receiver));
-  if (
-    receivers.size > 1 && [...receivers].some((name) => !participants.get(name))
-  ) {
-    parseError(
-      heading,
-      "Bind every receiver when a sequence targets multiple modules.",
-    );
-  }
+    return {
+      line: raw.line,
+      receiver: raw.receiver,
+      name: raw.name,
+      rawArgs: raw.rawArgs,
+      rawExpected: raw.rawExpected,
+      stdout,
+    };
+  });
   return { calls, seed, participants };
 }
 
@@ -149,20 +76,6 @@ interface ResolvedIntegerCall {
 function fileCell(value: IntegerCell): value is { fixturePath: [string] } {
   return value !== null && typeof value === "object" &&
     "fixturePath" in value && Array.isArray(value.fixturePath);
-}
-
-function graphModules(root: IntegerUnit): Map<string, IntegerUnit[]> {
-  const visited = new Set<string>();
-  const modules = new Map<string, IntegerUnit[]>();
-  function visit(unit: IntegerUnit): void {
-    if (visited.has(unit.path)) return;
-    visited.add(unit.path);
-    const title = unit.document.title;
-    modules.set(title, [...(modules.get(title) ?? []), unit]);
-    for (const { unit: child } of unit.dependencies.values()) visit(child);
-  }
-  visit(root);
-  return modules;
 }
 
 async function resolveCall(
@@ -309,7 +222,7 @@ export async function checkIntegerSequences(
 ): Promise<{ checked: number; failure?: Diagnostic }> {
   const sequences = root.document.integerSequences ?? [];
   if (!sequences.length) return { checked: 0 };
-  const modules = graphModules(root);
+  const modules = collectModuleTitles(root);
   const constants = integerConstants(root.document.integerConstants ?? []);
   const calls: ResolvedIntegerCall[] = [];
   for (const seq of sequences) {

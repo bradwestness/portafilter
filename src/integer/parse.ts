@@ -376,6 +376,7 @@ export function integerBody(
           signature,
           (value, line, scope) =>
             new Parser(value, line, scope, declared).finish(),
+          declared,
         ),
       );
     }

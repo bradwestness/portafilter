@@ -66,6 +66,20 @@ export function evaluate(
       }
       return compares(actual, condition.operator, condition.value);
     }
+    case "compareRef": {
+      const left = readReference(condition.left, inputs, result);
+      const right = readReference(condition.right, inputs, result);
+      if (left === undefined || right === undefined) {
+        throw new VerificationError(
+          "scenario",
+          "Contract references a missing value.",
+        );
+      }
+      return typeof right === "string" || typeof right === "number" ||
+          typeof right === "boolean"
+        ? compares(left, condition.operator, right)
+        : false;
+    }
   }
 }
 

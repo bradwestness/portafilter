@@ -20,14 +20,30 @@ import {
 const tick = String.fromCharCode(96);
 const literal = String
   .raw`-?(?:0[xX][0-9a-fA-F]+(?:_[0-9a-fA-F]+)*|\d+(?:_\d+)*)`;
+const bound = String.raw`(?:${literal}|[A-Za-z_][\w]*)`;
 const scalarRange = new RegExp(
-  `^${tick}([A-Za-z_][\\w]*)${tick}: (int|i32|i64|bytes)\\((${literal})\\.\\.=(${literal})\\)$`,
+  `^${tick}([A-Za-z_][\\w]*)${tick}: (int|i32|i64|bytes)\\((${bound})\\.\\.=(${bound})\\)$`,
 );
 const bufRange = new RegExp(
-  `^${tick}([A-Za-z_][\\w]*)${tick}: buf\\((${literal})\\.\\.=(${literal}),\\s*(${literal})\\.\\.=(${literal})\\)$`,
+  `^${tick}([A-Za-z_][\\w]*)${tick}: buf\\((${bound})\\.\\.=(${bound}),\\s*(${bound})\\.\\.=(${bound})\\)$`,
 );
+const exactLit = new RegExp(`^${literal}$`);
 
-function number(text: string): bigint {
+function boundNumber(
+  text: string,
+  constants: ReadonlyMap<string, Expression>,
+  heading: SourceLine,
+): bigint {
+  const constant = constants.get(text);
+  if (constant) {
+    if (constant.kind !== "integer") {
+      parseError(heading, `Fuzz bound constant ${text} must be an integer.`);
+    }
+    return BigInt(constant.value);
+  }
+  if (!exactLit.test(text)) {
+    parseError(heading, `Unknown fuzz bound ${text}.`);
+  }
   const value = text.replaceAll("_", "");
   return value.startsWith("-") ? -BigInt(value.slice(1)) : BigInt(value);
 }
@@ -58,6 +74,7 @@ function parseBufEntry(
   entry: string,
   type: string,
   heading: SourceLine,
+  constants: ReadonlyMap<string, Expression>,
 ): IntegerFuzzRange | undefined {
   const match = bufRange.exec(entry);
   if (!match) return undefined;
@@ -73,10 +90,10 @@ function parseBufEntry(
       "buf(...) requires an Array<i32>, Array<i64>, or bytes parameter.",
     );
   }
-  const lenMin = number(lenLo);
-  const lenMax = number(lenHi);
-  const valMin = number(valLo);
-  const valMax = number(valHi);
+  const lenMin = boundNumber(lenLo, constants, heading);
+  const lenMax = boundNumber(lenHi, constants, heading);
+  const valMin = boundNumber(valLo, constants, heading);
+  const valMax = boundNumber(valHi, constants, heading);
   const elemWidth = element === "i32" ? 32 : element === "i64" ? 64 : undefined;
   const valFits = elemWidth
     ? BigInt.asIntN(elemWidth, valMin) === valMin &&
@@ -98,8 +115,9 @@ function rangeEntry(
   entry: string,
   type: string,
   heading: SourceLine,
+  constants: ReadonlyMap<string, Expression>,
 ): IntegerFuzzRange {
-  const buf = parseBufEntry(entry, type, heading);
+  const buf = parseBufEntry(entry, type, heading, constants);
   if (buf) return buf;
   const [, variable, generator, start, end] = scalarRange.exec(entry) ?? [];
   const width = integerWidth(type);
@@ -113,8 +131,8 @@ function rangeEntry(
       "Expected a generator matching each portable parameter.",
     );
   }
-  const min = number(start);
-  const max = number(end);
+  const min = boundNumber(start, constants, heading);
+  const max = boundNumber(end, constants, heading);
   const fits = bytes
     ? min >= 0n && max <= 4096n
     : !!width && BigInt.asIntN(width, min) === min &&
@@ -139,6 +157,7 @@ export function parseIntegerFuzz(
   lines: SourceLine[],
   signature: Signature,
   parse: (text: string, line: number, names: ReadonlySet<string>) => Expression,
+  constants: ReadonlyMap<string, Expression> = new Map(),
 ): IntegerFuzz {
   const [, count, generators] =
     /^#### Fuzz \((\d+) runs, (.+)\)$/.exec(heading.text) ?? [];
@@ -154,7 +173,7 @@ export function parseIntegerFuzz(
     );
   }
   const ranges = signature.parameters.map(({ type }, index) =>
-    rangeEntry(entries[index] ?? "", type, heading)
+    rangeEntry(entries[index] ?? "", type, heading, constants)
   );
   const variables = ranges.map(({ variable }) => variable);
   if (

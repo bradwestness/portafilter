@@ -5,13 +5,17 @@ import type { VirtualRun } from "./simulation.ts";
 const types = [
   "type HttpFixture = { kind: 'response'; method: string; url: string; status: number; body: string | number[] } | { kind: 'timeout'; method: string; url: string };",
   "type Fixture = HttpFixture | { kind: 'store'; capability: 'db' | 'fs'; key: string; value: string | null };",
-  "type Step = { kind: 'invoke'; args: (string | number | boolean)[] } | { kind: 'advance'; milliseconds: number } | { kind: 'assert' };",
+  "type Step = { kind: 'invoke'; args: (string | number | boolean)[] } | { kind: 'advance'; milliseconds: number } | { kind: 'fixture'; fixture: Fixture } | { kind: 'assert' };",
   "const cases: { fixtures: Fixture[]; clock: number; seed: string; steps: Step[] }[] = ",
 ];
 
 const virtualHostBody = `
+  class HarnessError extends Error {}
   const queue: HttpFixture[] = [];
   const calls: { method: string; url: string; body?: number[] }[] = [];
+  let lastCalls: { method: string; url: string; body?: number[] }[] = [];
+  let hasInvoked = false;
+  let infraError: string | undefined;
   const state = { db: new Map<string, string>(), fs: new Map<string, string>() };
   const resources = { dbReads: 0, dbWrites: 0, fsReads: 0, fsWrites: 0, stdoutWrites: 0, rng: 0, clock: 0 };
   const steps = [];
@@ -19,6 +23,10 @@ const virtualHostBody = `
   let clock = scenario.clock;
   let stdout = "";
   let seed = BigInt(scenario.seed);
+  function failInfra(message: string): never {
+    infraError ??= "Error: " + message;
+    throw new HarnessError(message);
+  }
   for (const fixture of scenario.fixtures) {
     if (fixture.kind !== "store") queue.push(fixture);
     else if (fixture.value !== null) state[fixture.capability].set(fixture.key, fixture.value);
@@ -27,9 +35,11 @@ const virtualHostBody = `
     const normalized = new Request(input, init);
     const { url, method } = normalized;
     const body = normalized.body === null ? undefined : [...new Uint8Array(await normalized.arrayBuffer())];
-    calls.push({ method, url, body });
+    const entry = { method, url, body };
+    calls.push(entry);
+    lastCalls.push(entry);
     const index = queue.findIndex((fixture) => fixture.method === method && fixture.url === url);
-    if (index < 0) throw new Error("Unexpected " + method + " " + url);
+    if (index < 0) return failInfra("Unexpected " + method + " " + url);
     const fixture = queue.splice(index, 1)[0];
     if (fixture.kind === "timeout") throw new DOMException("Virtual " + method + " timed out", "TimeoutError");
     const payload = typeof fixture.body === "string" ? fixture.body : new Uint8Array(fixture.body);
@@ -37,7 +47,7 @@ const virtualHostBody = `
     return new Response(responseBody, { status: fixture.status });
   };
   const text = (value: unknown): string => {
-    if (typeof value !== "string") throw new Error("Expected virtual host text.");
+    if (typeof value !== "string") return failInfra("Expected virtual host text.");
     return value;
   };
   const read = (domain: "db" | "fs", key: string): string | null => {
@@ -55,7 +65,7 @@ const virtualHostBody = `
     if (!value || value !== value.trim() || /[:\\\\]/.test(value) ||
         value.split("/").some((part) => !part || part === "." || part === "..") ||
         [...value].some((char) => char.charCodeAt(0) < 32 || char.charCodeAt(0) === 127)) {
-      throw new Error("Virtual filesystem path must be confined and relative.");
+      failInfra("Virtual filesystem path must be confined and relative.");
     }
     return value;
   };
@@ -79,8 +89,23 @@ const virtualHostBody = `
     now,
     fetch: request,
   };
+  const toFault = (error: unknown) => {
+    if (error instanceof Error) {
+      const code = typeof (error as { code?: unknown }).code === "string" && (error as { code?: string }).code
+        ? (error as { code?: string }).code
+        : undefined;
+      return {
+        name: typeof error.name === "string" && error.name ? error.name : undefined,
+        code,
+        message: typeof error.message === "string" ? error.message : "",
+        raw: String(error),
+      };
+    }
+    return { message: String(error), raw: String(error) };
+  };
   const observed = () => ({
-    value, stdout, clock, calls: [...calls], resources: { ...resources },
+    value, stdout, clock, hasInvoked, calls: [...calls], lastCalls: [...lastCalls],
+    resources: { ...resources },
     storage: { db: Object.fromEntries(state.db), fs: Object.fromEntries(state.fs) },
   });
 `;
@@ -90,18 +115,29 @@ const results = [];
 for (const scenario of cases) {${virtualHostBody}
   for (const step of scenario.steps) {
     try {
-      if (step.kind === "advance") {
+      if (step.kind === "fixture") {
+        if (step.fixture.kind !== "store") queue.push(step.fixture);
+      } else if (step.kind === "advance") {
         clock += step.milliseconds;
-        if (!Number.isSafeInteger(clock)) throw new Error("Virtual clock exceeds the safe integer range.");
-      }
-      if (step.kind === "invoke") {
+        if (!Number.isSafeInteger(clock)) failInfra("Virtual clock exceeds the safe integer range.");
+      } else if (step.kind === "invoke") {
         stdout = "";
+        value = undefined;
+        lastCalls = [];
+        hasInvoked = true;
         value = await invoke(step.args, host, request, now);
+      }
+      if (infraError !== undefined) {
+        steps.push({ ...observed(), error: infraError });
+        break;
       }
       steps.push(observed());
     } catch (error) {
-      steps.push({ ...observed(), error: String(error) });
-      break;
+      if (infraError !== undefined || error instanceof HarnessError) {
+        steps.push({ ...observed(), error: infraError ?? String(error) });
+        break;
+      }
+      steps.push({ ...observed(), fault: toFault(error) });
     }
   }
   results.push(steps);
@@ -123,6 +159,8 @@ export function scenarioCode(
         ? { kind: step.kind, args: step.args }
         : step.kind === "advance"
         ? { kind: step.kind, milliseconds: step.milliseconds }
+        : step.kind === "fixture"
+        ? { kind: step.kind, fixture: step.fixture }
         : { kind: "assert" }
     ),
   }));

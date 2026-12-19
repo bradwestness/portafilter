@@ -1,9 +1,9 @@
 import { verify } from "../mod.ts";
 
-const pin = "3dcc2150369b735473c713cfd31edaed0d92d289";
+const pin = "f123861bc2d4a1dc87532f2a4efddd94caabbf10";
 const root = Deno.cwd();
 const checkout = Deno.args[0] ?? "../verifiedmark";
-const profileCheckout = Deno.args[1];
+const profileCheckout = Deno.args[1] ?? checkout;
 const work = await Deno.makeTempDir({ prefix: "portafilter-conformance-" });
 
 async function command(program: string, args: string[]): Promise<string> {
@@ -33,13 +33,13 @@ async function reference(path: string, expected: boolean): Promise<void> {
     result.code > 1
   ) {
     throw new Error(
-      `Unexpected frozen reference verdict for ${path}:\n${output}`,
+      `Unexpected reference verdict for ${path}:\n${output}`,
     );
   }
 }
 
-async function checkProfileVerdicts(checkout: string): Promise<void> {
-  const corpus = `${checkout}/conformance`;
+async function checkProfileVerdicts(checkoutDir: string): Promise<void> {
+  const corpus = `${checkoutDir}/conformance`;
   const manifest: {
     profile: string;
     core: string;
@@ -47,11 +47,11 @@ async function checkProfileVerdicts(checkout: string): Promise<void> {
   } = JSON.parse(await Deno.readTextFile(`${corpus}/typescript-verdicts.json`));
   const cases = Object.entries(manifest.fixtures);
   if (
-    manifest.profile !== "verifiedmark-ts/0.1" ||
-    manifest.core !== "verifiedmark-core/0.2" || !cases.length
+    manifest.profile !== "verifiedmark-ts/0.2" ||
+    manifest.core !== "verifiedmark-core/0.3" || !cases.length
   ) {
     throw new Error(
-      "Expected a populated upstream TypeScript verdict manifest.",
+      "Expected a populated upstream TypeScript v0.2 / Core 0.3 verdict manifest.",
     );
   }
   for (const [index, [spec, expected]] of cases.entries()) {
@@ -83,10 +83,10 @@ try {
     "-C",
     checkout,
     "rev-parse",
-    "v0.2.0^{commit}",
+    `${pin}^{commit}`,
   ]);
   if (version !== pin) {
-    throw new Error(`Unexpected VerifiedMark v0.2.0 commit. Expected ${pin}.`);
+    throw new Error(`Unexpected VerifiedMark commit. Expected ${pin}.`);
   }
   const archive = `${work}/reference.tar`;
   await command("git", [
@@ -101,15 +101,20 @@ try {
   ]);
   await command("tar", ["-xf", archive, "-C", work]);
 
-  const fixtures = `${root}/conformance/core-0.2.0/conformance/reports`;
+  const fixtureDirs = [
+    `${root}/conformance/core-0.2.0/conformance/reports`,
+    `${checkout}/conformance/reports`,
+  ];
   let cases = 0;
-  for await (const entry of Deno.readDir(fixtures)) {
-    if (!entry.isFile || !entry.name.endsWith(".json")) continue;
-    await reference(
-      `${fixtures}/${entry.name}`,
-      entry.name.startsWith("valid_"),
-    );
-    cases++;
+  for (const fixtures of fixtureDirs) {
+    for await (const entry of Deno.readDir(fixtures)) {
+      if (!entry.isFile || !entry.name.endsWith(".json")) continue;
+      await reference(
+        `${fixtures}/${entry.name}`,
+        entry.name.startsWith("valid_"),
+      );
+      cases++;
+    }
   }
   const reports = [
     await verify(["src", "examples", "conformance/valid"]),
@@ -124,7 +129,7 @@ try {
     await reference(path, true);
   }
   console.log(
-    `Frozen reference accepted the expected classifications for ${cases} report fixtures and ${reports.length} generated reports.`,
+    `Reference accepted the expected classifications for ${cases} report fixtures and ${reports.length} generated reports.`,
   );
   if (profileCheckout) await checkProfileVerdicts(profileCheckout);
 } finally {

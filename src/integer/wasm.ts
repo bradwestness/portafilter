@@ -82,14 +82,17 @@ async function attestedArtifact(
 ): Promise<Uint8Array<ArrayBuffer>> {
   const artifact = modulePaths(dependency.path).artifact;
   if (
-    dependency.profile !== "verifiedmark-wasm/0.2" ||
+    dependency.profile !== "verifiedmark-wasm/0.3" ||
+    !dependency.artifact ||
     !artifact.endsWith(".wasm") || !await regularPath(artifact)
   ) {
-    return failure("Expected a regular attested .wasm artifact.");
+    return failure(
+      "Expected a regular attested .wasm artifact with verifiedmark-report/0.3 evidence.artifact.",
+    );
   }
   const bytes = await Deno.readFile(artifact);
   const relative = dependency.relative.slice(0, -".v.md".length);
-  if (!await matchesDigest(bytes, dependency.artifactDigests[relative])) {
+  if (!await matchesDigest(bytes, dependency.artifact.digest)) {
     return failure(`Trusted artifact digest does not match ${relative}.`);
   }
   return bytes;

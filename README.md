@@ -52,7 +52,7 @@ properties, and verifies Mermaid reducers and sequences.
 Virtual host checks cover HTTP, clock, database, filesystem, stdout, and
 seeded randomness. Verified foreign links accept trusted receipts (SHA-256 or BLAKE3) that bind
 WebAssembly artifacts to their portable contracts. See the
-[TypeScript profile (`verifiedmark-ts/0.1`)](docs/typescript-profile.md) for the supported forms,
+[TypeScript profile (`verifiedmark-ts/0.2`)](docs/typescript-profile.md) for the supported forms,
 the [retry example](examples/retry/retry.ts.v.md) for a minimal spec, and
 the [Core execution fixtures](conformance/valid/core/) for worked examples.
 
@@ -62,11 +62,11 @@ deno task verify src examples conformance/valid
 deno task package:check
 ```
 
-The [Core 0.2 conformance matrix](docs/core-conformance.md) records which
-gates run today against VerifiedMark `v0.2.4` (`verifiedmark-core/0.2` and
-frozen `verifiedmark-ts/0.1`). Verification reports conform to
-[`verifiedmark-report/0.2`](https://verifiedmark.westness.cc/schemas/verify-report.v0.2.schema.json)
-and identify the execution profile as partial.
+The [Core conformance matrix](docs/core-conformance.md) records which
+gates run today against the VerifiedMark Core `0.3` draft (`verifiedmark-core/0.3` and
+`verifiedmark-ts/0.2`). Verification reports conform to
+[`verifiedmark-report/0.3`](https://verifiedmark.westness.cc/schemas/verify-report.v0.3.schema.json)
+with per-subject `evidence[]` and identify the execution profile as partial.
 
 The package check validates a Deno install from the checkout and an offline npm
 tarball install. Use `deno task package:check --jsr VERSION` to verify a release

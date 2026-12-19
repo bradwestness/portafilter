@@ -2,22 +2,13 @@ import { readFixtureBytes } from "../cases.ts";
 import { executeRunner, prepareRunner } from "../examples.ts";
 import {
   type Diagnostic,
-  type Fixture,
   type RawReplaySeed,
-  type Signature,
   type Spec,
   VerificationError,
 } from "../model.ts";
-import {
-  addFixture,
-  clock,
-  parseError,
-  simulationBounds,
-  type SourceLine,
-} from "../spec-blocks.ts";
+import { isArray } from "./arrays.ts";
 import { isBytes } from "./bytes.ts";
 import { decodeValue, evaluateInteger } from "./evaluate.ts";
-import { exampleScalar, recordValue } from "./examples.ts";
 import {
   type Expression,
   type IntegerCell,
@@ -37,8 +28,8 @@ import {
   valid,
   witnessInput,
 } from "./verify.ts";
+export { parseIntegerSimulation, splitArgs } from "./simulate-parse.ts";
 
-const tick = String.fromCharCode(96);
 const json = JSON as JSON & { rawJSON(text: string): RawReplaySeed };
 
 function replaySeed(seed: bigint): number | RawReplaySeed {
@@ -47,180 +38,26 @@ function replaySeed(seed: bigint): number | RawReplaySeed {
     : Number(seed);
 }
 
-function isWordChar(ch: string | undefined): boolean {
-  return ch !== undefined && /[A-Za-z0-9_$]/.test(ch);
-}
-
-function matchCloseParen(text: string, open: number): number {
-  let depth = 0;
-  let quote: string | undefined;
-  for (let index = open; index < text.length; index++) {
-    const ch = text[index] ?? "";
-    if (quote) {
-      if (ch === "\\") index++;
-      else if (ch === quote) quote = undefined;
-      continue;
-    }
-    if (ch === '"' || ch === "'") quote = ch;
-    else if (ch === "(" || ch === "{") depth++;
-    else if (ch === ")" || ch === "}") {
-      depth--;
-      if (depth === 0) return ch === ")" ? index : -1;
-    }
+type ResolvedItem =
+  | {
+    kind: "let";
+    line: number;
+    name: string;
+    args?: IntegerValue[];
+    inputs: Record<string, IntegerValue>;
+    expression: Expression;
   }
-  return -1;
-}
-
-export function splitArgs(text: string): string[] {
-  if (!text.trim()) return [];
-  const args: string[] = [];
-  let start = 0;
-  let depth = 0;
-  let quote: string | undefined;
-  for (let index = 0; index < text.length; index++) {
-    const ch = text[index] ?? "";
-    if (quote) {
-      if (ch === "\\") index++;
-      else if (ch === quote) quote = undefined;
-      continue;
-    }
-    if (ch === '"' || ch === "'") quote = ch;
-    else if (ch === "(" || ch === "{") depth++;
-    else if (ch === ")" || ch === "}") depth--;
-    else if (depth === 0 && ch === ",") {
-      args.push(text.slice(start, index).trim());
-      start = index + 1;
-    }
-  }
-  args.push(text.slice(start).trim());
-  return args;
-}
-
-function extractCalls(
-  body: string,
-  name: string,
-  line: SourceLine,
-): { rawArgs: string; rewritten: string } {
-  const matches: { start: number; end: number; rawArgs: string }[] = [];
-  let quote: string | undefined;
-  for (let index = 0; index < body.length; index++) {
-    const ch = body[index] ?? "";
-    if (quote) {
-      if (ch === "\\") index++;
-      else if (ch === quote) quote = undefined;
-      continue;
-    }
-    if (ch === '"' || ch === "'") {
-      quote = ch;
-      continue;
-    }
-    if (
-      body.startsWith(name, index) &&
-      !isWordChar(body[index - 1]) &&
-      !isWordChar(body[index + name.length])
-    ) {
-      let open = index + name.length;
-      while (body[open] === " " || body[open] === "\t") open++;
-      if (body[open] !== "(") continue;
-      const close = matchCloseParen(body, open);
-      if (close < 0) parseError(line, "Unclosed call in simulation property.");
-      matches.push({
-        start: index,
-        end: close + 1,
-        rawArgs: body.slice(open + 1, close),
-      });
-      index = close;
-    }
-  }
-  const first = matches[0];
-  if (!first) {
-    parseError(
-      line,
-      "Expected a simulation property calling the exported function.",
-    );
-  }
-  if (matches.some((item) => item.rawArgs.trim() !== first.rawArgs.trim())) {
-    parseError(
-      line,
-      "Expected one concrete invocation per simulation property.",
-    );
-  }
-  let rewritten = body;
-  for (let index = matches.length - 1; index >= 0; index--) {
-    const item = matches[index];
-    if (!item) continue;
-    rewritten = rewritten.slice(0, item.start) + "result" +
-      rewritten.slice(item.end);
-  }
-  return { rawArgs: first.rawArgs, rewritten };
-}
-
-export function parseIntegerSimulation(
-  heading: SourceLine,
-  lines: SourceLine[],
-  signature: Signature,
-  constants: ReadonlyMap<string, Expression>,
-  parse: (text: string, line: number, scope: ReadonlySet<string>) => Expression,
-): IntegerSimulation {
-  const { seeds, start } = simulationBounds(heading);
-  const fixtures: Fixture[] = [];
-  const properties: IntegerSimulation["properties"] = [];
-  let timestamp: number | undefined;
-  for (const line of lines) {
-    const [directive, body, end, ...extra] = line.text.split(tick);
-    if (!body || end !== "" || extra.length) {
-      parseError(line, "Expected a quoted simulation clause.");
-    }
-    if (directive === "- Given " && !properties.length) {
-      if (body.startsWith("clock = ") && timestamp === undefined) {
-        timestamp = clock(body.slice(8), line);
-      } else addFixture(fixtures, body, line);
-    } else if (directive === "- ") {
-      const { rawArgs, rewritten } = extractCalls(body, signature.name, line);
-      const parts = splitArgs(rawArgs);
-      if (parts.length !== signature.parameters.length) {
-        parseError(
-          line,
-          "Expected concrete arguments matching the function signature.",
-        );
-      }
-      const scalar = (text: string) =>
-        exampleScalar(text, line.line, constants);
-      const args = signature.parameters.map(({ type }, index) =>
-        recordValue(parts[index] ?? "", line.line, type, scalar)
-      );
-      properties.push({
-        line: line.line,
-        args,
-        condition: parse(rewritten, line.line, new Set(["result"])),
-      });
-    } else {
-      parseError(line, "Expected simulation setup followed by properties.");
-    }
-  }
-  if (!properties.length) {
-    parseError(heading, "Simulation needs a property.");
-  }
-  return {
-    line: heading.line,
-    seeds,
-    start,
-    clock: timestamp ?? 0,
-    fixtures,
-    properties,
+  | {
+    kind: "property";
+    line: number;
+    args?: IntegerValue[];
+    inputs: Record<string, IntegerValue>;
+    condition: Expression;
   };
-}
-
-interface ResolvedProperty {
-  line: number;
-  args: IntegerValue[];
-  inputs: Record<string, IntegerValue>;
-  condition: Expression;
-}
 
 interface ResolvedBlock {
   simulation: IntegerSimulation;
-  properties: ResolvedProperty[];
+  items: ResolvedItem[];
 }
 
 interface BlockOutput {
@@ -234,43 +71,67 @@ function fileCell(value: IntegerCell): value is { fixturePath: [string] } {
     "fixturePath" in value && Array.isArray(value.fixturePath);
 }
 
+async function resolveArgs(
+  path: string,
+  spec: Spec,
+  records: RecordShapes,
+  cells: IntegerCell[],
+  line: number,
+): Promise<{ args: IntegerValue[]; inputs: Record<string, IntegerValue> }> {
+  const args = await Promise.all(
+    cells.map(async (value): Promise<IntegerValue> =>
+      fileCell(value)
+        ? {
+          bytes: [...await readFixtureBytes(path, value.fixturePath[0], line)],
+        }
+        : value
+    ),
+  );
+  const entries = spec.signature.parameters.map(({ name, type }, index) => {
+    const value = args[index];
+    if (!valid(value, type, records) || value === undefined) {
+      throw new VerificationError(
+        "simulate",
+        `Invalid portable simulation value for ${name}.`,
+        line,
+      );
+    }
+    return [name, value] as const;
+  });
+  return { args, inputs: Object.fromEntries(entries) };
+}
+
 async function resolveBlock(
   path: string,
   spec: Spec,
   records: RecordShapes,
   simulation: IntegerSimulation,
 ): Promise<ResolvedBlock> {
-  const resolveCell = async (
-    value: IntegerCell,
-    line: number,
-  ): Promise<IntegerValue> =>
-    fileCell(value)
-      ? { bytes: [...await readFixtureBytes(path, value.fixturePath[0], line)] }
-      : value;
-  const properties: ResolvedProperty[] = [];
-  for (const property of simulation.properties) {
-    const args = await Promise.all(
-      property.args.map((cell) => resolveCell(cell, property.line)),
-    );
-    const entries = spec.signature.parameters.map(({ name, type }, index) => {
-      const value = args[index];
-      if (!valid(value, type, records) || value === undefined) {
-        throw new VerificationError(
-          "simulate",
-          `Invalid portable simulation value for ${name}.`,
-          property.line,
-        );
-      }
-      return [name, value] as const;
-    });
-    properties.push({
-      line: property.line,
-      args,
-      inputs: Object.fromEntries(entries),
-      condition: property.condition,
-    });
+  const items: ResolvedItem[] = [];
+  for (const item of simulation.items) {
+    const resolved = item.args
+      ? await resolveArgs(path, spec, records, item.args, item.line)
+      : { args: undefined, inputs: {} };
+    if (item.kind === "let") {
+      items.push({
+        kind: "let",
+        line: item.line,
+        name: item.name,
+        args: resolved.args,
+        inputs: resolved.inputs,
+        expression: item.expression,
+      });
+    } else {
+      items.push({
+        kind: "property",
+        line: item.line,
+        args: resolved.args,
+        inputs: resolved.inputs,
+        condition: item.condition,
+      });
+    }
   }
-  return { simulation, properties };
+  return { simulation, items };
 }
 
 function simFailure(
@@ -302,17 +163,18 @@ function validateBlockInputs(
   constraints: Invariants,
   block: ResolvedBlock,
 ): Diagnostic | undefined {
-  for (const property of block.properties) {
-    if (!satisfiesInvariant(spec, width, constraints, property.inputs)) {
+  for (const item of block.items) {
+    if (!item.args) continue;
+    if (!satisfiesInvariant(spec, width, constraints, item.inputs)) {
       return simFailure(
         block.simulation.start,
-        property.line,
+        item.line,
         "Simulation input violates a record invariant.",
-        property.inputs,
+        item.inputs,
       );
     }
     const names = new Map(
-      flattened(property.inputs).map((
+      flattened(item.inputs).map((
         [name, value],
       ) => [name, decodeValue(value)]),
     );
@@ -323,9 +185,9 @@ function validateBlockInputs(
     ) {
       return simFailure(
         block.simulation.start,
-        property.line,
+        item.line,
         "Simulation input violates a Given clause.",
-        property.inputs,
+        item.inputs,
       );
     }
   }
@@ -336,13 +198,14 @@ function runnerCode(
   runnerModule: string,
   blocks: ResolvedBlock[],
 ): string {
-  const specs = blocks.map((block) =>
-    `{ seeds: ${block.simulation.seeds}, calls: [${
-      block.properties.map((p) =>
-        `() => invoke(${p.args.map(generate).join(", ")})`
-      ).join(", ")
-    }] }`
-  );
+  const specs = blocks.map((block) => {
+    const calls = block.items
+      .filter((item): item is ResolvedItem & { args: IntegerValue[] } =>
+        item.args !== undefined
+      )
+      .map((item) => `() => invoke(${item.args.map(generate).join(", ")})`);
+    return `{ seeds: ${block.simulation.seeds}, calls: [${calls.join(", ")}] }`;
+  });
   return [
     `import { ${spec.signature.name} as invoke } from ${
       JSON.stringify("./modules/" + runnerModule)
@@ -364,51 +227,78 @@ function runnerCode(
   ].join("\n");
 }
 
+function bindDecoded(
+  names: Map<string, ReturnType<typeof decodeValue>>,
+  target: string,
+  value: IntegerValue,
+  optional: boolean,
+): void {
+  if (optional) names.set(`${target}#present`, value !== null);
+  const prefix = optional ? `${target}#payload.` : `${target}.`;
+  if (
+    value !== null && typeof value === "object" && !isBytes(value) &&
+    !isArray(value)
+  ) {
+    for (const [field, item] of Object.entries(value)) {
+      names.set(prefix + field, decodeValue(item));
+    }
+  } else if (value !== null) names.set(target, decodeValue(value));
+}
+
 function checkValues(
   spec: Spec,
   width: number,
   seed: bigint,
-  properties: ResolvedProperty[],
+  items: ResolvedItem[],
   values: IntegerValue[],
 ): Diagnostic | undefined {
-  const optional = optionType(spec.signature.returns);
-  for (const [index, property] of properties.entries()) {
-    const value = values[index];
-    if (value === undefined) {
+  const optional = !!optionType(spec.signature.returns);
+  const env = new Map<string, ReturnType<typeof decodeValue>>();
+  let cursor = 0;
+  for (const item of items) {
+    const value = item.args ? values[cursor++] : undefined;
+    if (item.args && value === undefined) {
       return simFailure(
         seed,
-        property.line,
+        item.line,
         "Integer simulation call had no result.",
-        property.inputs,
+        item.inputs,
       );
     }
-    const names = new Map<string, ReturnType<typeof decodeValue>>();
-    if (optional) names.set("result#present", value !== null);
-    const prefix = optional ? "result#payload." : "result.";
-    if (value !== null && typeof value === "object" && !isBytes(value)) {
-      for (const [field, item] of Object.entries(value)) {
-        names.set(prefix + field, decodeValue(item));
-      }
-    } else if (value !== null) names.set("result", decodeValue(value));
+    const scope = new Map(env);
+    if (value !== undefined) bindDecoded(scope, "result", value, optional);
     try {
+      if (item.kind === "let") {
+        if (
+          value !== undefined && item.expression.kind === "name" &&
+          item.expression.name === "result"
+        ) {
+          bindDecoded(env, item.name, value, optional);
+        } else {
+          env.set(
+            item.name,
+            evaluateInteger(item.expression, scope, spec.overflow, width),
+          );
+        }
+        continue;
+      }
       if (
-        evaluateInteger(property.condition, names, spec.overflow, width) !==
-          true
+        evaluateInteger(item.condition, scope, spec.overflow, width) !== true
       ) {
         return simFailure(
           seed,
-          property.line,
+          item.line,
           "Integer simulation property failed.",
-          property.inputs,
+          item.inputs,
           value,
         );
       }
     } catch (error) {
       return simFailure(
         seed,
-        property.line,
+        item.line,
         error instanceof Error ? error.message : String(error),
-        property.inputs,
+        item.inputs,
         value,
       );
     }
@@ -460,7 +350,7 @@ export async function checkIntegerSimulations(
       spec,
       width,
       block.simulation.start,
-      block.properties,
+      block.items,
       output.first,
     );
     if (firstFail) return { simulations: checked, failure: firstFail };
@@ -470,7 +360,7 @@ export async function checkIntegerSimulations(
         spec,
         width,
         seed,
-        block.properties,
+        block.items,
         output.divergent.values,
       );
       if (nextFail) {

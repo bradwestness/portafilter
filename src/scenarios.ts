@@ -10,12 +10,15 @@ import { equals, executeRunner, prepareRunner } from "./examples.ts";
 import type {
   Diagnostic,
   Inputs,
+  Scenario,
   ScenarioStep,
   Spec,
   SpecDocument,
+  Value,
 } from "./model.ts";
 import {
   checkSimulation,
+  type ModeledFault,
   simulationRuns,
   type StepOutcome,
 } from "./simulation.ts";
@@ -127,68 +130,233 @@ export async function runEffects(
   return result;
 }
 
-function assertionError(
-  step: ScenarioStep,
-  outcome: StepOutcome | undefined,
-): string | undefined {
-  if (!outcome || outcome.error) {
-    return outcome?.error ?? "Scenario did not return a result.";
-  }
-  if (
-    step.kind === "returns" &&
-    (outcome.value === undefined || !equals(outcome.value, step.expected))
-  ) {
-    return "Scenario return value does not match.";
-  }
-  if (
-    step.kind === "contains" &&
-    (typeof outcome.value !== "string" ||
-      !outcome.value.includes(step.expected))
-  ) {
-    return "Scenario return value does not contain the expected text.";
-  }
-  if (
-    step.kind === "stdout" &&
-    (step.contains
-      ? !outcome.stdout.includes(step.expected)
-      : outcome.stdout !== step.expected)
-  ) return "Scenario stdout assertion failed.";
-  if (step.kind === "store") {
-    const store = outcome.storage[step.capability];
-    const actual = Object.hasOwn(store, step.key) ? store[step.key] : null;
-    if (actual !== step.expected) {
-      return `Scenario ${step.capability} assertion failed.`;
-    }
-  }
-  if (
-    step.kind === "called" &&
-    outcome.calls.some(({ method, url, body }) =>
-        method === step.method && url === step.url &&
-        (step.body === undefined || equalBytes(body, step.body))
-      ) !== step.called
-  ) {
-    return "Scenario HTTP call assertion failed.";
-  }
-}
-
 function equalBytes(actual: number[] | undefined, expected: number[]): boolean {
   return actual?.length === expected.length &&
     expected.every((byte, index) => byte === actual[index]);
 }
 
-function invokeContractError(
-  spec: Spec,
-  inputs: Inputs,
+function matchesFault(fault: ModeledFault, expected: string): boolean {
+  return fault.code === expected || fault.name === expected ||
+    fault.message === expected;
+}
+
+function faultLabel(fault: ModeledFault): string {
+  return fault.code ??
+    (fault.name && fault.name !== "Error" ? fault.name : undefined) ??
+    (fault.message || fault.raw);
+}
+
+interface AssertionFailure {
+  message: string;
+  actual?: Value;
+  expected?: Value;
+}
+
+function httpAssertionError(
+  step: Extract<ScenarioStep, { kind: "called" | "calledCount" }>,
+  outcome: StepOutcome,
+): AssertionFailure | undefined {
+  if (step.kind === "calledCount") {
+    if (step.lastCall && !outcome.hasInvoked) {
+      return {
+        message:
+          "Scenario HTTP last-call assertion requires a prior function invocation.",
+      };
+    }
+    const source = step.lastCall ? (outcome.lastCalls ?? []) : outcome.calls;
+    const count = source.filter(({ method, url }) =>
+      method === step.method && url === step.url
+    ).length;
+    return count === step.count ? undefined : {
+      message:
+        `Expected ${step.method} ${step.url} to be called ${step.count} time(s)${
+          step.lastCall ? " in last call" : ""
+        }, got ${count}.`,
+      actual: count,
+      expected: step.count,
+    };
+  }
+  const matched = outcome.calls.some(({ method, url, body }) =>
+    method === step.method && url === step.url &&
+    (step.body === undefined || equalBytes(body, step.body))
+  );
+  return matched === step.called
+    ? undefined
+    : { message: "Scenario HTTP call assertion failed." };
+}
+
+function stateAssertionError(
+  step: Extract<ScenarioStep, { kind: "stdout" | "store" }>,
+  outcome: StepOutcome,
+): AssertionFailure | undefined {
+  if (step.kind === "stdout") {
+    const ok = step.contains
+      ? outcome.stdout.includes(step.expected)
+      : outcome.stdout === step.expected;
+    return ok ? undefined : {
+      message: "Scenario stdout assertion failed.",
+      actual: outcome.stdout,
+      expected: step.expected,
+    };
+  }
+  const store = outcome.storage[step.capability];
+  const actual = Object.hasOwn(store, step.key) ? store[step.key] : null;
+  return actual === step.expected ? undefined : {
+    message: `Scenario ${step.capability} assertion failed.`,
+    actual,
+    expected: step.expected,
+  };
+}
+
+function assertionError(
+  step: ScenarioStep,
   outcome: StepOutcome | undefined,
-): string | undefined {
-  if (!checkContractGiven(spec, inputs)) {
-    return "Scenario input violates a Given clause.";
-  }
+  settledFault: ModeledFault | undefined,
+): AssertionFailure | undefined {
+  if (step.kind === "fixture" || step.kind === "advance") return undefined;
   if (!outcome || outcome.error) {
-    return outcome?.error ?? "Scenario did not return a result.";
+    return { message: outcome?.error ?? "Scenario did not return a result." };
   }
-  if (outcome.value !== undefined) {
-    return checkContractReturns(spec, inputs, outcome.value);
+  if (step.kind === "returns") {
+    if (settledFault) {
+      return { message: "Faulted invocation has no return value." };
+    }
+    return outcome.value !== undefined && equals(outcome.value, step.expected)
+      ? undefined
+      : {
+        message: "Scenario return value does not match.",
+        actual: outcome.value,
+        expected: step.expected,
+      };
+  }
+  if (step.kind === "contains") {
+    if (settledFault) {
+      return { message: "Faulted invocation has no return value." };
+    }
+    return typeof outcome.value === "string" &&
+        outcome.value.includes(step.expected)
+      ? undefined
+      : {
+        message: "Scenario return value does not contain the expected text.",
+        actual: outcome.value,
+        expected: step.expected,
+      };
+  }
+  if (step.kind === "stdout" || step.kind === "store") {
+    return stateAssertionError(step, outcome);
+  }
+  if (step.kind === "called" || step.kind === "calledCount") {
+    return httpAssertionError(step, outcome);
+  }
+  return undefined;
+}
+
+function scenarioDiagnostic(
+  scenario: Scenario,
+  line: number,
+  inputs: Inputs,
+  issue: AssertionFailure,
+): Diagnostic {
+  return {
+    stage: "scenario",
+    severity: "error",
+    line,
+    message: `${scenario.title}. ${issue.message}`,
+    witness: {
+      kind: "scenario",
+      seed: scenario.seed,
+      inputs,
+      actual: issue.actual,
+      expected: issue.expected,
+    },
+  };
+}
+
+function checkOneScenario(
+  spec: Spec,
+  scenario: Scenario,
+  outcomes: StepOutcome[] | undefined,
+): Diagnostic | undefined {
+  let inputs: Inputs = {};
+  let pending:
+    | { line: number; inputs: Inputs; fault: ModeledFault }
+    | undefined;
+  let settled: ModeledFault | undefined;
+  for (const [index, step] of scenario.steps.entries()) {
+    const outcome = outcomes?.[index];
+    if (step.kind === "invoke") {
+      if (pending) {
+        return scenarioDiagnostic(scenario, pending.line, pending.inputs, {
+          message: `Unexpected invocation failure: ${pending.fault.raw}`,
+          actual: faultLabel(pending.fault),
+        });
+      }
+      inputs = positionalInputs(spec.signature, step.args);
+      if (!checkContractGiven(spec, inputs)) {
+        return scenarioDiagnostic(scenario, step.line, inputs, {
+          message: "Scenario input violates a Given clause.",
+        });
+      }
+      if (!outcome || outcome.error) {
+        return scenarioDiagnostic(scenario, step.line, inputs, {
+          message: outcome?.error ?? "Scenario did not return a result.",
+        });
+      }
+      settled = undefined;
+      if (outcome.fault) {
+        pending = { line: step.line, inputs, fault: outcome.fault };
+        continue;
+      }
+      if (outcome.value !== undefined) {
+        const err = checkContractReturns(spec, inputs, outcome.value);
+        if (err) {
+          return scenarioDiagnostic(scenario, step.line, inputs, {
+            message: err,
+            actual: outcome.value,
+          });
+        }
+      }
+      continue;
+    }
+    if (step.kind === "failsWith") {
+      if (!pending) {
+        return scenarioDiagnostic(scenario, step.line, inputs, {
+          message: settled
+            ? "Invocation failure was already settled."
+            : `Expected invocation to fail with ${
+              JSON.stringify(step.fault)
+            }, but it returned normally.`,
+          actual: outcome?.value,
+          expected: step.fault,
+        });
+      }
+      if (!matchesFault(pending.fault, step.fault)) {
+        return scenarioDiagnostic(scenario, step.line, inputs, {
+          message: `Expected invocation to fail with ${
+            JSON.stringify(step.fault)
+          }, got ${JSON.stringify(faultLabel(pending.fault))}.`,
+          actual: faultLabel(pending.fault),
+          expected: step.fault,
+        });
+      }
+      settled = pending.fault;
+      pending = undefined;
+      continue;
+    }
+    if (pending) {
+      return scenarioDiagnostic(scenario, pending.line, pending.inputs, {
+        message: `Unexpected invocation failure: ${pending.fault.raw}`,
+        actual: faultLabel(pending.fault),
+      });
+    }
+    const issue = assertionError(step, outcome, settled);
+    if (issue) return scenarioDiagnostic(scenario, step.line, inputs, issue);
+  }
+  if (pending) {
+    return scenarioDiagnostic(scenario, pending.line, pending.inputs, {
+      message: `Unexpected invocation failure: ${pending.fault.raw}`,
+      actual: faultLabel(pending.fault),
+    });
   }
 }
 
@@ -197,37 +365,8 @@ export function checkScenarios(
   results: StepOutcome[][],
 ): { checked: number; failure?: Diagnostic } {
   for (const [scenarioIndex, scenario] of spec.scenarios.entries()) {
-    const outcomes = results[scenarioIndex];
-    let inputs: Inputs = {};
-    for (const [index, step] of scenario.steps.entries()) {
-      const outcome = outcomes?.[index];
-      let message: string | undefined;
-      if (step.kind === "invoke") {
-        inputs = positionalInputs(spec.signature, step.args);
-        message = invokeContractError(spec, inputs, outcome);
-      } else {
-        message = assertionError(step, outcome);
-      }
-      if (!message) continue;
-      return {
-        checked: scenarioIndex,
-        failure: {
-          stage: "scenario",
-          severity: "error",
-          line: step.line,
-          message: `${scenario.title}. ${message}`,
-          witness: {
-            kind: "scenario",
-            seed: scenario.seed,
-            inputs,
-            actual: outcome?.value,
-            expected: step.kind === "returns" || step.kind === "contains"
-              ? step.expected
-              : undefined,
-          },
-        },
-      };
-    }
+    const failure = checkOneScenario(spec, scenario, results[scenarioIndex]);
+    if (failure) return { checked: scenarioIndex, failure };
   }
   return { checked: spec.scenarios.length };
 }

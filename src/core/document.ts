@@ -1,5 +1,12 @@
 import { VerificationError } from "../model.ts";
 import {
+  type SimulateCheckState,
+  validateFuzzOneRun,
+  validateScenarioThen,
+  validateSequenceParticipants,
+  validateSimulateBullet,
+} from "./v03-checks.ts";
+import {
   bad,
   binding,
   constant,
@@ -110,21 +117,57 @@ function scenarioHeader(line: Line): void {
   }
 }
 
-function behavior(block: Block): CoreDocument["functions"] {
+function checkBehaviorBodyLine(
+  line: Line,
+  sub: Line | undefined,
+  hasSignature: boolean,
+  sim: SimulateCheckState,
+): void {
+  if (/^- (Given|When|Returns|Then)\b/.test(line.text) && !sub) {
+    if (!hasSignature) bad(line, "Expected a function before its contract.");
+    contract(line);
+  } else if (
+    !sub && line.text.startsWith("- ") &&
+    !/^- Param `[A-Za-z_][\w]*`: .+$/.test(line.text)
+  ) {
+    bad(line, "Unknown function directive.");
+  } else if (sub?.text.startsWith("#### Simulate")) {
+    validateSimulateBullet(line, sim);
+  } else if (
+    sub?.text.startsWith("#### Scenario: ") && line.text.startsWith("- Then ")
+  ) {
+    validateScenarioThen(line);
+  }
+}
+
+function behavior(
+  block: Block,
+  fuzzHeaders: Line[],
+): CoreDocument["functions"] {
   const signatures: CoreDocument["functions"] = [];
   const names = new Set<string>();
   let sub: Line | undefined;
-  let properties = 0;
+  let sim: SimulateCheckState = {
+    bindings: new Set(),
+    seenBody: false,
+    properties: 0,
+  };
+  let seqLines: Line[] = [];
   let fence: string | undefined;
 
   function finish(): void {
-    if (sub?.text.startsWith("#### Simulate") && properties === 0) {
+    if (sub?.text.startsWith("#### Simulate") && sim.properties === 0) {
       bad(sub, "Simulation requires a property.");
     }
+    if (sub && /^#### Sequence(?:: .+)?$/.test(sub.text) && seqLines.length) {
+      validateSequenceParticipants(seqLines);
+    }
+    seqLines = [];
   }
 
   for (const line of block.content) {
     const mark = /^(`{3,}|~{3,})/.exec(line.text)?.[1];
+    if (sub && /^#### Sequence(?:: .+)?$/.test(sub.text)) seqLines.push(line);
     if (fence) {
       if (mark?.startsWith(fence) && line.text === mark) fence = undefined;
       continue;
@@ -146,27 +189,11 @@ function behavior(block: Block): CoreDocument["functions"] {
         bad(line, "Expected an executable function.");
       }
       scenarioHeader(line);
+      if (line.text.startsWith("#### Fuzz")) fuzzHeaders.push(line);
       sub = line;
-      properties = 0;
-    } else if (/^- (Given|When|Returns|Then)\b/.test(line.text) && !sub) {
-      if (!signatures.length) {
-        bad(line, "Expected a function before its contract.");
-      }
-      contract(line);
-    } else if (
-      !sub && line.text.startsWith("- ") &&
-      !/^- Param `[A-Za-z_][\w]*`: .+$/.test(line.text)
-    ) {
-      bad(line, "Unknown function directive.");
-    } else if (
-      sub?.text.startsWith("#### Simulate") &&
-      /^- Given `seed\s*=/.test(line.text)
-    ) {
-      bad(line, "Simulation seeds belong in the Simulate header.");
-    } else if (
-      sub?.text.startsWith("#### Simulate") && /^- `.+`$/.test(line.text)
-    ) {
-      properties++;
+      sim = { bindings: new Set(), seenBody: false, properties: 0 };
+    } else {
+      checkBehaviorBodyLine(line, sub, signatures.length > 0, sim);
     }
   }
   finish();
@@ -203,6 +230,9 @@ function validateSection(block: Block): void {
         break;
     }
   }
+  if (block.kind === "Sequence") {
+    validateSequenceParticipants(block.content);
+  }
   if (block.kind === "Expect Failure" && !used.has("- Stage: ")) {
     bad(block.heading, "Expected a failing stage.");
   }
@@ -238,6 +268,7 @@ export function parseCore(markdown: string): CoreDocument {
   const parsed = blocks(content);
   const names = new Set<string>();
   const functions: CoreDocument["functions"] = [];
+  const fuzzHeaders: Line[] = [];
   for (const block of parsed) {
     if (block.kind !== "Sequence" && block.kind !== "State Machine") {
       unique(names, block.kind, block.heading);
@@ -252,9 +283,12 @@ export function parseCore(markdown: string): CoreDocument {
           "A document can declare one of Behavior, Interface, or Tests.",
         );
       }
-      functions.push(...behavior(block));
+      functions.push(...behavior(block, fuzzHeaders));
     } else validateSection(block);
   }
+  const constantLines =
+    parsed.find(({ kind }) => kind === "Constants")?.content ?? [];
+  validateFuzzOneRun(fuzzHeaders, constantLines);
   const implementation = parsed.find(({ kind }) => kind === "Implements");
   if (implementation && !names.has("Behavior")) {
     bad(implementation.heading, "Implements requires a Behavior section.");
