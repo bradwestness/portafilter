@@ -48,9 +48,9 @@ exact portable integers, byte sequences, and immutable record invariants.
 It checks closed call graphs and interface refinements, executes
 examples and fuzz properties, and verifies Mermaid reducers and sequences.
 Virtual host checks cover HTTP, clock, database, filesystem, stdout, and
-seeded randomness. Verified foreign links accept trusted receipts that bind
+seeded randomness. Verified foreign links accept trusted receipts (SHA-256 or BLAKE3) that bind
 WebAssembly artifacts to their portable contracts. See the
-[draft TypeScript profile](docs/typescript-profile.md) for the supported forms,
+[TypeScript profile (`verifiedmark-ts/0.1`)](docs/typescript-profile.md) for the supported forms,
 the [retry example](examples/retry/retry.ts.v.md) for a minimal spec, and
 the [Core execution fixtures](conformance/valid/core/) for worked examples.
 
@@ -60,8 +60,9 @@ deno task verify src examples conformance/valid
 deno task package:check
 ```
 
-The [Core 0.2.0 conformance matrix](docs/core-conformance.md) records which
-gates run today. Verification reports conform to
+The [Core 0.2 conformance matrix](docs/core-conformance.md) records which
+gates run today against VerifiedMark `v0.2.4` (`verifiedmark-core/0.2` and
+frozen `verifiedmark-ts/0.1`). Verification reports conform to
 [`verifiedmark-report/0.2`](https://verifiedmark.westness.cc/schemas/verify-report.v0.2.schema.json)
 and identify the execution profile as partial.
 

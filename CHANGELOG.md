@@ -2,6 +2,12 @@
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-18
+
+- Align with frozen `verifiedmark-ts/0.1` in VerifiedMark `v0.2.4`
+  (`a025b2b8`), verifying all 8/8 upstream TypeScript and checked JavaScript
+  profile verdicts and running both default and `--wide` shared-execution
+  checks in CI.
 - Support `## Sequence` and `#### Sequence` on portable BigInt modules and
   effectful virtual-host modules (including multi-module `participant Alias as
   workspace/module` bindings, shared virtual host state across calls, and
