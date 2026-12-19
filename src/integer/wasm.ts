@@ -127,6 +127,7 @@ export async function loadWasm(
       spec,
       fn,
       records: {},
+      mutableRecords: {},
       constraints: new Map(),
       locals,
       dependencies: new Map(),

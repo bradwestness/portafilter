@@ -19,13 +19,18 @@ export function not(operand: Condition): Condition {
   return { kind: "not", operand };
 }
 
+function isPlainRecord(
+  value: Value,
+): value is Readonly<Record<string, Scalar>> {
+  return value !== null && typeof value === "object" && !Array.isArray(value);
+}
+
 export function readResult(
   value: Value,
   field: string | undefined,
 ): Value | undefined {
   if (field === undefined) return value;
-  return value !== null && typeof value === "object" &&
-      Object.hasOwn(value, field)
+  return isPlainRecord(value) && Object.hasOwn(value, field)
     ? value[field]
     : undefined;
 }

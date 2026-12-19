@@ -39,40 +39,49 @@ covers the reachable import graph using module basenames and exact effective
 capability sets. Scalar constants can appear in contracts and examples.
 Concrete cases accept inline values, fenced text, or spec-local UTF-8 text files.
 Tables support an optional seed, empty stdout for pure functions, and implicit
-unit returns. Directory and module `Overflow` directives participate in ceiling
-checks. Integer arithmetic requires a portable integer implementation model.
+unit returns. Directory and module `Overflow` and optional static budget (`- Steps: <= N` or `- Operations: <= N`) directives participate in monotonic ceiling checks; when declared, deterministic worst-case operation budgets are enforced at canonical stage `budget` after `proof` and before `scenario` / `simulate`. Integer arithmetic requires a portable integer implementation model.
 
 ## Portable integers, bytes, and records
 
-Checked JavaScript can declare `bigint`, `boolean`, `Uint8Array`, and JSDoc
+Checked JavaScript can declare `bigint`, `boolean`, `Uint8Array`, `readonly bigint[]` / `ReadonlyArray<i32|i64>`, `void`, and JSDoc
 `@typedef` aliases (`@typedef {bigint} i32`, `@typedef {bigint} i64`, immutable
-`@typedef {{ readonly field: type }} Name` records, `Record | null` optional
+`@typedef {{ readonly field: type }} Name` and mutable `@typedef {{ field: type }} Name` records, `Record | null` optional
 returns, and finite string-literal unions) in `@param` and `@returns` tags. The
 verifier checks the JavaScript snapshot with `checkJs` and lowers it through the
 same proof and execution pipelines as TypeScript. A plain `bigint` annotation
 binds the Core signed 64-bit input or result boundary.
 
 `int` and `i64` map to TypeScript `bigint`. Declare `type i32 = bigint` to
-distinguish the signed 32-bit domain. The profile checks typed inputs and
-returns against their signed widths. The `unbounded` mode permits mathematical
+distinguish the signed 32-bit domain. Functions may mix `i32` and `i64`
+parameters, fields, and returns; the verifier checks exact signed bounds per
+operand width, widens mixed `i32`/`i64` operations to `i64`, and verifies
+narrowing returns against their declared width. The `unbounded` mode permits mathematical
 integer intermediates. The `checked` mode proves intermediate range safety,
 including reachable guards, and checks signed division and remainder. In
 `bv` mode contracts use signed wraparound. Source arithmetic that may overflow
-uses an explicit `BigInt.asIntN` with the declared width. Fixed-width shifts
+uses an explicit `BigInt.asIntN` with a declared width. Fixed-width shifts
 check their counts. Reports serialize exact integer witnesses as decimal strings.
 
 `bytes` maps to an ordinary, non-shared, non-detached `Uint8Array` with
-intrinsic length and index behavior. Its contents remain stable during the
-verified call. Contracts support byte equality, `len`,
-`is_empty`, `load_u8`, and bounded `forall`. The source can use
-`BigInt(data.length)` and `BigInt(data[index])` with a literal index or a
-checked `Number` conversion. Tables and cases support byte literals and raw
-`@file(...)` fixtures. A fenced text case encodes its contents as UTF-8.
-Byte witnesses use lowercase hexadecimal.
+intrinsic length and index behavior. `Array<i32>`, `Array<i64>`, `List<i32>`,
+and `List<i64>` map to read-only integer arrays (`readonly bigint[]`,
+`readonly i32[]`, `ReadonlyArray<i64>`). Their contents remain stable during
+the verified call. Contracts support content equality, `len`,
+`is_empty`, `load` / `load_u8`, and bounded `forall`. The source can use
+`BigInt(data.length)` and `BigInt(data[index])` or `xs[index]` with a literal
+index or a checked `Number` conversion. Tables and cases support byte literals,
+array literals (`[1, 2, 3]`), and raw `@file(...)` fixtures. A fenced text case
+encodes its contents as UTF-8. Byte witnesses use lowercase hexadecimal and
+array witnesses use decimal string arrays.
 
 Named `readonly` records of integer and boolean fields can declare
 `## Invariants`. Input invariants are assumed and return invariants are
-proved. Record arguments are plain data values with stable own scalar fields.
+proved. Mutable record parameters (`mut T` in the spec, backed by records with
+non-`readonly` fields in TS/JSDoc) assume `## Invariants` on entry, allow
+direct field mutations (`obj.field = ...`, `+=`, `-=`), prove `## Invariants`
+on exit, forbid aliasing of two parameters of the same mutable record type, and
+support `old(...)` pre-state expressions and frame conditions in postconditions.
+Record arguments are plain data values with stable own scalar fields.
 Getter properties and proxies are outside that domain. `Option<Record>` maps
 to `Record | null` on implementation returns. A present result must satisfy
 the record invariant, and a contract must guard `unwrap(result).field` by
@@ -162,9 +171,9 @@ implementation's guarantees.
 
 ## Fuzz, simulation, and native tests
 
-Fuzz blocks can exercise integer, byte-length, and ASCII ranges with
+Fuzz blocks can exercise integer, byte-length, `buf(len_lo..=len_hi, val_lo..=val_hi)` bounded array/byte buffer, and ASCII ranges with
 deterministic seeds. The endpoints are included and a failure records its
-seed. Simulations run in a fresh virtual host for every seed and replay the
+seed and structured witness inputs. Simulations run in a fresh virtual host for every seed and replay the
 first run. Seed ranges extend to the signed 64-bit maximum. JSON reports
 preserve the exact integer token. In the programmatic report, wide seeds
 expose their decimal spelling through the `rawJSON` property.

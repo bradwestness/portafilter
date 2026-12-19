@@ -15,7 +15,7 @@ import {
   simulationBounds,
   type SourceLine,
 } from "../spec-blocks.ts";
-import { byteWitness, isBytes } from "./bytes.ts";
+import { isBytes } from "./bytes.ts";
 import { decodeValue, evaluateInteger } from "./evaluate.ts";
 import { exampleScalar, recordValue } from "./examples.ts";
 import {
@@ -35,6 +35,7 @@ import {
   generate,
   satisfiesInvariant,
   valid,
+  witnessInput,
 } from "./verify.ts";
 
 const tick = String.fromCharCode(96);
@@ -288,10 +289,7 @@ function simFailure(
       kind: "simulate",
       seed: replaySeed(seed),
       inputs: Object.fromEntries(
-        flattened(inputs).map(([name, value]) => [
-          name,
-          isBytes(value) ? byteWitness(value) : value,
-        ]),
+        flattened(inputs).map(([name, value]) => [name, witnessInput(value)]),
       ),
       actual: exampleValue(actual),
     },

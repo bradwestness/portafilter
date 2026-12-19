@@ -134,14 +134,17 @@ function transitionResult(
     : { kind: rejected };
 }
 
+function isPlainRecord(
+  value: Value,
+): value is Readonly<Record<string, import("./model.ts").Scalar>> {
+  return value !== null && typeof value === "object" && !Array.isArray(value);
+}
+
 export function machineMatches(actual: Value, expected: Value): boolean {
-  if (typeof expected !== "object" || expected === null) {
+  if (!isPlainRecord(expected)) {
     return equals(actual, expected);
   }
-  if (
-    typeof actual !== "object" || actual === null ||
-    actual.kind !== expected.kind
-  ) return false;
+  if (!isPlainRecord(actual) || actual.kind !== expected.kind) return false;
   return !Object.hasOwn(expected, "state") || actual.state === expected.state;
 }
 

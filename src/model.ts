@@ -5,7 +5,11 @@ import type {
 } from "./integer/expression.ts";
 
 export type Scalar = string | boolean | number;
-export type Value = Scalar | Readonly<Record<string, Scalar>> | null;
+export type Value =
+  | Scalar
+  | readonly Scalar[]
+  | Readonly<Record<string, Scalar>>
+  | null;
 export type Inputs = Readonly<Record<string, Scalar>>;
 export type Capability =
   | "alloc"
@@ -44,6 +48,7 @@ export type Condition =
 export interface Parameter {
   name: string;
   type: string;
+  mutable?: boolean;
 }
 
 export interface Signature {
@@ -171,10 +176,17 @@ export interface FuzzBlock {
 
 export type OverflowMode = "checked" | "unbounded" | "bv";
 
+export interface BudgetLimit {
+  kind: "Steps" | "Operations";
+  max: number;
+  line?: number;
+}
+
 export interface Spec {
   signature: Signature;
   permissions: Capability[];
   overflow: OverflowMode;
+  budget?: BudgetLimit;
   integers?: IntegerSpec;
   given: Condition[];
   contracts: Contract[];
@@ -281,7 +293,7 @@ export interface RawReplaySeed {
 export interface Witness {
   kind: "smt" | "example" | "fsm" | "scenario" | "fuzz" | "simulate";
   seed?: number | RawReplaySeed;
-  inputs: Readonly<Record<string, Scalar | SpecialNumber>>;
+  inputs: Readonly<Record<string, Scalar | SpecialNumber | readonly Scalar[]>>;
   actual?: Value | SpecialNumber;
   expected?: Value;
 }

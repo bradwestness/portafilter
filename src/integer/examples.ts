@@ -2,6 +2,7 @@ import { namedCase, parseCaseCell } from "../cases.ts";
 import { type Signature, VerificationError } from "../model.ts";
 import type { SourceLine } from "../spec-blocks.ts";
 import { tableCells } from "../table.ts";
+import { arrayElement, parseArrayLiteral } from "./arrays.ts";
 import { parseBytes } from "./bytes.ts";
 import {
   type Expression,
@@ -44,11 +45,15 @@ export function integerExamples(
   const [header, separator, ...rows] = lines;
   if (!header) return [];
   const columns = tableCells(header);
-  const required = [...signature.parameters.map(({ name }) => name), "returns"];
+  const parameters = signature.parameters.map(({ name }) => name);
+  const required = signature.returns === "void"
+    ? parameters
+    : [...parameters, "returns"];
+  const allowed = new Set([...parameters, "returns", "seed", "stdout"]);
   if (
     !separator || !rows.length || new Set(columns).size !== columns.length ||
     required.some((name) => !columns.includes(name)) ||
-    columns.some((name) => ![...required, "seed", "stdout"].includes(name))
+    columns.some((name) => !allowed.has(name))
   ) {
     fail(
       header.line,
@@ -65,32 +70,16 @@ export function integerExamples(
     signature.parameters.map(({ name, type }) => [name, type]),
   );
   const types = new Map([...argumentsByName, ["returns", signature.returns]]);
-  return rows.map((row) => example(row, columns, required, constants, types));
+  return rows.map((row) => example(row, columns, parameters, constants, types));
 }
 
-export function recordValue(
-  text: string,
+function parseRecordLiteral(
+  name: string | undefined,
+  body: string | undefined,
   line: number,
   type: string,
   scalar: (text: string) => IntegerScalar,
-): IntegerCell {
-  const optional = optionType(type);
-  if (optional) {
-    if (text === "None" || text === "null") return null;
-    const payload = /^Some\((.+)\)$/.exec(text)?.[1];
-    if (!payload) return fail(line, "Expected Some(record) or None.");
-    return recordValue(payload, line, optional, scalar);
-  }
-  if (type === "bytes") {
-    if (/^`?@file\(/.test(text)) {
-      const cell = parseCaseCell(text, { text, line }, new Map());
-      if (cell.kind === "file") return { fixturePath: [cell.path] };
-    }
-    return parseByteValue(text, line);
-  }
-  const match = /^(?:([A-Za-z_][\w]*)\s*)?\{(.*)\}$/.exec(text);
-  if (!match) return scalar(text);
-  const [, name, body] = match;
+): Record<string, IntegerScalar> {
   if (name && name !== type) fail(line, `Expected an example of ${type}.`);
   const fields = new Map<string, IntegerScalar>();
   const pairs = body?.trim() ? body.split(/,\s*(?=[A-Za-z_][\w]*\s*:)/) : [];
@@ -105,10 +94,43 @@ export function recordValue(
   return Object.fromEntries(fields);
 }
 
+export function recordValue(
+  text: string,
+  line: number,
+  type: string,
+  scalar: (text: string) => IntegerScalar,
+): IntegerCell {
+  if (type === "void") {
+    if (text === "unit" || text === "undefined" || text === "") return null;
+    return fail(line, "Expected unit for a void return.");
+  }
+  const optional = optionType(type);
+  if (optional) {
+    if (text === "None" || text === "null") return null;
+    const payload = /^Some\((.+)\)$/.exec(text)?.[1];
+    if (!payload) return fail(line, "Expected Some(record) or None.");
+    return recordValue(payload, line, optional, scalar);
+  }
+  if (arrayElement(type)) {
+    return parseArrayLiteral(text, line, scalar);
+  }
+  if (type === "bytes") {
+    if (/^`?@file\(/.test(text)) {
+      const cell = parseCaseCell(text, { text, line }, new Map());
+      if (cell.kind === "file") return { fixturePath: [cell.path] };
+    }
+    return parseByteValue(text, line);
+  }
+  const match = /^(?:([A-Za-z_][\w]*)\s*)?\{(.*)\}$/.exec(text);
+  return match
+    ? parseRecordLiteral(match[1], match[2], line, type, scalar)
+    : scalar(text);
+}
+
 function example(
   row: SourceLine,
   columns: string[],
-  required: string[],
+  parameters: string[],
   constants: Map<string, Expression>,
   types: ReadonlyMap<string, string>,
 ): IntegerSpec["examples"][number] {
@@ -134,8 +156,8 @@ function example(
   }
   return {
     line: row.line,
-    args: required.slice(0, -1).map(value),
-    expected: value("returns"),
+    args: parameters.map(value),
+    expected: columns.includes("returns") ? value("returns") : null,
     seed,
   };
 }

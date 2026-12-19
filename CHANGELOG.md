@@ -2,6 +2,24 @@
 
 ## [Unreleased]
 
+- Support mutable record parameters (`mut T` in specs, non-`readonly` fields in
+  TypeScript and checked JavaScript) with entry/exit `## Invariants`, direct
+  field mutations (`=`, `+=`, `-=`), alias rejection, `void`/`unit` returns,
+  and `old(...)` pre-state and frame-condition reasoning in postconditions.
+- Support read-only bounded integer arrays (`Array<i32>`, `Array<i64>`,
+  `List<i32>`, `List<i64>` mapped to `readonly bigint[]` / `readonly i32[]` /
+  `ReadonlyArray<T>`) with `len`, `is_empty`, `load`, and bounded `forall` Z3
+  proofs, array literal tables/cases, and Core §8.4
+  `buf(len_lo..=len_hi, val_lo..=val_hi)` fuzz generation with endpoint
+  coverage and structured witnesses.
+- Support mixed-width integer arithmetic (`i32` + `i64` in the same signature
+  or expression) with per-operand width bounds, widening/narrowing checks, and
+  overflow refutation across `checked`, `unbounded`, and `bv` modes.
+- Enforce optional deterministic `## Limits` resource budgets
+  (`- Steps: <= <N>` and `- Operations: <= <N>`) with monotonic ceiling
+  inheritance across `_directory.ts.v.md` and `## Implements` at canonical
+  stage `budget` (after `proof` and before `scenario` / `simulate`).
+
 ## [0.2.0] - 2026-12-18
 
 - Align with frozen `verifiedmark-ts/0.1` in VerifiedMark `v0.2.4`

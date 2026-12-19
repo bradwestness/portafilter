@@ -1,3 +1,4 @@
+import { arrayElement, arrayWitness, isArray } from "./arrays.ts";
 import { byteWitness, isBytes } from "./bytes.ts";
 import {
   type Diagnostic,
@@ -10,6 +11,7 @@ import { decodeValue, evaluateInteger } from "./evaluate.ts";
 import {
   type Expression,
   type IntegerFuzz,
+  type IntegerFuzzRange,
   type IntegerValue,
   integerWidth,
   optionType,
@@ -18,8 +20,11 @@ import {
 const tick = String.fromCharCode(96);
 const literal = String
   .raw`-?(?:0[xX][0-9a-fA-F]+(?:_[0-9a-fA-F]+)*|\d+(?:_\d+)*)`;
-const range = new RegExp(
+const scalarRange = new RegExp(
   `^${tick}([A-Za-z_][\\w]*)${tick}: (int|i32|i64|bytes)\\((${literal})\\.\\.=(${literal})\\)$`,
+);
+const bufRange = new RegExp(
+  `^${tick}([A-Za-z_][\\w]*)${tick}: buf\\((${literal})\\.\\.=(${literal}),\\s*(${literal})\\.\\.=(${literal})\\)$`,
 );
 
 function number(text: string): bigint {
@@ -31,12 +36,72 @@ function parseError(line: SourceLine, message: string): never {
   throw new VerificationError("parse", message, line.line);
 }
 
+function splitGenerators(text: string): string[] {
+  const entries: string[] = [];
+  let start = 0;
+  let depth = 0;
+  for (let index = 0; index < text.length; index++) {
+    const ch = text[index];
+    if (ch === "(") depth++;
+    else if (ch === ")") depth--;
+    else if (ch === "," && depth === 0) {
+      entries.push(text.slice(start, index).trim());
+      start = index + 1;
+    }
+  }
+  const tail = text.slice(start).trim();
+  if (tail) entries.push(tail);
+  return entries;
+}
+
+function parseBufEntry(
+  entry: string,
+  type: string,
+  heading: SourceLine,
+): IntegerFuzzRange | undefined {
+  const match = bufRange.exec(entry);
+  if (!match) return undefined;
+  const [, variable, lenLo, lenHi, valLo, valHi] = match;
+  const elem = arrayElement(type);
+  const element = type === "bytes" ? "u8" : elem;
+  if (
+    !variable || !element || variable === "result" || lenLo === undefined ||
+    lenHi === undefined || valLo === undefined || valHi === undefined
+  ) {
+    return parseError(
+      heading,
+      "buf(...) requires an Array<i32>, Array<i64>, or bytes parameter.",
+    );
+  }
+  const lenMin = number(lenLo);
+  const lenMax = number(lenHi);
+  const valMin = number(valLo);
+  const valMax = number(valHi);
+  const elemWidth = element === "i32" ? 32 : element === "i64" ? 64 : undefined;
+  const valFits = elemWidth
+    ? BigInt.asIntN(elemWidth, valMin) === valMin &&
+      BigInt.asIntN(elemWidth, valMax) === valMax
+    : valMin >= 0n && valMax <= 255n;
+  if (
+    lenMin < 0n || lenMin > lenMax || lenMax > 4096n || valMin > valMax ||
+    !valFits
+  ) {
+    return parseError(
+      heading,
+      "buf(...) bounds must fit length 0..=4096 and element width.",
+    );
+  }
+  return { variable, kind: "buf", lenMin, lenMax, valMin, valMax, element };
+}
+
 function rangeEntry(
   entry: string,
   type: string,
   heading: SourceLine,
-): IntegerFuzz["ranges"][number] {
-  const [, variable, generator, start, end] = range.exec(entry) ?? [];
+): IntegerFuzzRange {
+  const buf = parseBufEntry(entry, type, heading);
+  if (buf) return buf;
+  const [, variable, generator, start, end] = scalarRange.exec(entry) ?? [];
   const width = integerWidth(type);
   const bytes = generator === "bytes";
   if (
@@ -63,6 +128,12 @@ function rangeEntry(
   return { variable, kind: bytes ? "bytes" : "int", min, max };
 }
 
+function hasMultipleEndpoints(range: IntegerFuzzRange): boolean {
+  return range.kind === "buf"
+    ? range.lenMin !== range.lenMax || range.valMin !== range.valMax
+    : range.min !== range.max;
+}
+
 export function parseIntegerFuzz(
   heading: SourceLine,
   lines: SourceLine[],
@@ -72,7 +143,7 @@ export function parseIntegerFuzz(
   const [, count, generators] =
     /^#### Fuzz \((\d+) runs, (.+)\)$/.exec(heading.text) ?? [];
   const runs = Number(count);
-  const entries = generators?.split(/,\s*/) ?? [];
+  const entries = generators ? splitGenerators(generators) : [];
   if (
     !Number.isInteger(runs) || runs < 1 || runs > 10_000 || !lines.length ||
     entries.length !== signature.parameters.length
@@ -88,7 +159,7 @@ export function parseIntegerFuzz(
   const variables = ranges.map(({ variable }) => variable);
   if (
     new Set(variables).size !== ranges.length ||
-    runs === 1 && ranges.some(({ min, max }) => min !== max)
+    runs === 1 && ranges.some(hasMultipleEndpoints)
   ) {
     return parseError(
       heading,
@@ -119,6 +190,53 @@ interface FuzzRun {
   block: IntegerFuzz;
 }
 
+function stepLcg(state: bigint): bigint {
+  return BigInt.asUintN(
+    64,
+    state * 6364136223846793005n + 1442695040888963407n,
+  );
+}
+
+function generateRangeValue(
+  range: IntegerFuzzRange,
+  seed: number,
+  nextState: () => bigint,
+): IntegerValue {
+  if (range.kind === "buf") {
+    const lenState = nextState();
+    const len = seed === 0
+      ? range.lenMin
+      : seed === 1
+      ? range.lenMax
+      : range.lenMin + lenState % (range.lenMax - range.lenMin + 1n);
+    const span = range.valMax - range.valMin + 1n;
+    const values = Array.from({ length: Number(len) }, () => {
+      const valState = nextState();
+      return seed === 0
+        ? range.valMin
+        : seed === 1
+        ? range.valMax
+        : range.valMin + valState % span;
+    });
+    return range.element === "u8"
+      ? { bytes: values.map(Number) }
+      : { array: values.map((v) => v.toString()) };
+  }
+  const s = nextState();
+  const integer = seed === 0
+    ? range.min
+    : seed === 1
+    ? range.max
+    : range.min + s % (range.max - range.min + 1n);
+  if (range.kind === "int") return integer.toString();
+  return {
+    bytes: Array.from(
+      { length: Number(integer) },
+      () => Number(nextState() >> 56n),
+    ),
+  };
+}
+
 export function fuzzRuns(blocks: IntegerFuzz[]): FuzzRun[] {
   if (blocks.reduce((total, { runs }) => total + runs, 0) > 10_000) {
     throw new VerificationError(
@@ -129,30 +247,16 @@ export function fuzzRuns(blocks: IntegerFuzz[]): FuzzRun[] {
   return blocks.flatMap((block) =>
     Array.from({ length: block.runs }, (_, seed) => {
       let state = BigInt(seed);
+      const next = () => {
+        state = stepLcg(state);
+        return state;
+      };
       return {
         seed,
         block,
-        args: block.ranges.map(({ kind, min, max }) => {
-          state = BigInt.asUintN(
-            64,
-            state * 6364136223846793005n + 1442695040888963407n,
-          );
-          const integer = seed === 0
-            ? min
-            : seed === 1
-            ? max
-            : min + state % (max - min + 1n);
-          if (kind === "int") return integer.toString();
-          return {
-            bytes: Array.from({ length: Number(integer) }, () => {
-              state = BigInt.asUintN(
-                64,
-                state * 6364136223846793005n + 1442695040888963407n,
-              );
-              return Number(state >> 56n);
-            }),
-          };
-        }),
+        args: block.ranges.map((range) =>
+          generateRangeValue(range, seed, next)
+        ),
       };
     })
   );
@@ -186,10 +290,13 @@ export function checkFuzzInputs(
 }
 
 function fuzzValue(value: IntegerValue | undefined) {
-  if (value === undefined || typeof value === "object" && !isBytes(value)) {
+  if (
+    value === undefined ||
+    (typeof value === "object" && !isBytes(value) && !isArray(value))
+  ) {
     throw new VerificationError(
       "scenario",
-      "Expected a scalar or byte generator.",
+      "Expected a scalar, byte, or buffer generator.",
     );
   }
   return decodeValue(value);
@@ -204,11 +311,15 @@ function generated(run: FuzzRun): Map<string, ReturnType<typeof fuzzValue>> {
   );
 }
 
-function inputsFor(run: FuzzRun): Record<string, string | boolean> {
+function inputsFor(
+  run: FuzzRun,
+): Record<string, string | boolean | readonly string[]> {
   return Object.fromEntries([...generated(run)].map(([name, value]) => [
     name,
     isBytes(value)
       ? byteWitness(value)
+      : isArray(value)
+      ? arrayWitness(value)
       : typeof value === "bigint"
       ? String(value)
       : value,
@@ -230,7 +341,11 @@ function failure(
       kind: "fuzz",
       seed: run.seed,
       inputs: inputsFor(run),
-      actual: isBytes(actual) ? byteWitness(actual) : actual,
+      actual: isBytes(actual)
+        ? byteWitness(actual)
+        : isArray(actual)
+        ? arrayWitness(actual)
+        : actual,
     },
   };
 }
@@ -257,7 +372,10 @@ export function checkIntegerFuzz(
     const optional = optionType(spec.signature.returns);
     if (optional) names.set("result#present", value !== null);
     const prefix = optional ? "result#payload." : "result.";
-    if (value !== null && typeof value === "object" && !isBytes(value)) {
+    if (
+      value !== null && typeof value === "object" && !isBytes(value) &&
+      !isArray(value)
+    ) {
       for (const [field, item] of Object.entries(value)) {
         names.set(prefix + field, decodeValue(item));
       }

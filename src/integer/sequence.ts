@@ -3,7 +3,6 @@ import { executeRunner, prepareRunner } from "../examples.ts";
 import { type Diagnostic, VerificationError } from "../model.ts";
 import { parseError, type SourceLine } from "../spec-blocks.ts";
 import { parseValue } from "../spec-syntax.ts";
-import { byteWitness, isBytes } from "./bytes.ts";
 import { decodeValue, evaluateInteger } from "./evaluate.ts";
 import { exampleScalar, recordValue } from "./examples.ts";
 import type {
@@ -24,6 +23,7 @@ import {
   matchExample,
   satisfiesInvariant,
   valid,
+  witnessInput,
 } from "./verify.ts";
 
 const fence = String.fromCharCode(96).repeat(3);
@@ -265,7 +265,7 @@ function sequenceFailure(
       inputs: Object.fromEntries(
         flattened(call.inputs).map(([name, value]) => [
           name,
-          isBytes(value) ? byteWitness(value) : value,
+          witnessInput(value),
         ]),
       ),
       actual: exampleValue(actual),

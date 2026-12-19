@@ -52,11 +52,13 @@ class Parser {
   #offset = 0;
   #current = "";
   #bound = new Set<string>();
+  #inOld = false;
   constructor(
     readonly text: string,
     readonly line: number,
     readonly names: ReadonlySet<string>,
     readonly constants: ReadonlyMap<string, Expression>,
+    readonly allowOld = false,
   ) {
     this.#next();
   }
@@ -108,6 +110,7 @@ class Parser {
       return { kind: "bytes", value: parseByteValue(text, this.line) };
     }
     if (text === "forall" && this.#current === "(") return this.#universal();
+    if (text === "old" && this.#current === "(") return this.#preState();
     if (
       ["len", "is_empty", "load", "load_u8"].includes(text) &&
       this.#current === "("
@@ -120,8 +123,15 @@ class Parser {
         value: BigInt(text.replaceAll("_", "")).toString(),
       };
     }
+    return this.#identifier(text);
+  }
+
+  #identifier(text: string): Expression {
     const optional = this.#optionalResult(text);
     if (optional) return optional;
+    if (this.#inOld && text === "result") {
+      fail(this.line, "result cannot appear inside old(...).");
+    }
     if (this.names.has(text) || this.#bound.has(text)) {
       if (this.#current !== ".") return { kind: "name", name: text };
       this.#next();
@@ -140,7 +150,7 @@ class Parser {
   }
 
   #optionalResult(text: string): Expression | undefined {
-    if (!this.names.has("result")) return;
+    if (this.#inOld || !this.names.has("result")) return;
     if (
       text === "unwrap" && this.#current === "("
     ) {
@@ -169,6 +179,18 @@ class Parser {
         ? { kind: "unary", operator: "not", operand: present }
         : present;
     }
+  }
+
+  #preState(): Expression {
+    if (!this.allowOld || this.#inOld) {
+      fail(this.line, "old(...) is valid only in postconditions.");
+    }
+    this.#expect("(");
+    this.#inOld = true;
+    const operand = this.expression(1);
+    this.#inOld = false;
+    this.#expect(")");
+    return { kind: "old", operand };
   }
 
   #universal(): Expression {
@@ -289,18 +311,21 @@ export function integerBody(
     }
     if (!text.startsWith("- ") || text.startsWith("- Param ")) continue;
     const [directive, first, , second] = text.split(tick);
-    const parse = (value: string, scope: ReadonlySet<string>) =>
-      new Parser(value, line, scope, declared).finish();
+    const parse = (
+      value: string,
+      scope: ReadonlySet<string>,
+      allowOld = false,
+    ) => new Parser(value, line, scope, declared, allowOld).finish();
     if (!first) fail(line, "Expected a quoted integer contract.");
     if (directive === "- Given ") {
       plan.requires.push({ line, condition: parse(first, names) });
     } else if (directive === "- Returns ") {
-      plan.ensures.push({ line, condition: parse(first, returns) });
+      plan.ensures.push({ line, condition: parse(first, returns, true) });
     } else if (directive === "- When " && second) {
       plan.ensures.push({
         line,
         when: parse(first, names),
-        condition: parse(second, returns),
+        condition: parse(second, returns, true),
       });
     } else fail(line, "Expected Given, When, or Returns.");
   }

@@ -168,8 +168,21 @@ export function constant(line: Line, constants: Set<string>): void {
 
 export function limits(line: Line, used: Set<string>): void {
   const [, mode] = /^- Overflow: (checked|unbounded|bv)$/.exec(line.text) ?? [];
-  if (!mode) return bad(line, "Unknown Core limit or overflow mode.");
-  unique(used, "Overflow", line);
+  if (mode) {
+    unique(used, "Overflow", line);
+    return;
+  }
+  const [, kind, raw] =
+    /^- (Steps|Operations):\s*<=\s*([1-9]\d*(?:_\d+)*)$/.exec(line.text) ?? [];
+  if (kind && raw) {
+    const value = Number(raw.replaceAll("_", ""));
+    if (!Number.isSafeInteger(value) || value < 1) {
+      return bad(line, "Budget limit must be a positive safe integer.");
+    }
+    unique(used, "Budget", line);
+    return;
+  }
+  return bad(line, "Unknown Core limit or overflow mode.");
 }
 
 export function invariant(line: Line): void {
