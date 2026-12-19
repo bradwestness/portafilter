@@ -1,8 +1,8 @@
 # VerifiedMark TypeScript profile
 
-**Status:** Draft for upstream review\
+**Status:** Release `v0.1` (aligned with frozen `verifiedmark-ts/0.1` in [VerifiedMark `v0.2.4`](https://github.com/bradwestness/verifiedmark/blob/v0.2.4/profiles/typescript.md))\
 **Profile ID:** `verifiedmark-ts/0.1`\
-**Core baseline:** [VerifiedMark Core 0.2](https://github.com/bradwestness/verifiedmark/blob/v0.2.0/SPEC.md)
+**Core baseline:** [VerifiedMark Core 0.2](https://github.com/bradwestness/verifiedmark/blob/v0.2.0/SPEC.md) (`verifiedmark-core/0.2`)
 
 Pair `name.ts.v.md` with `name.ts` and `name.js.v.md` with `name.js`.
 A Behavior section declares every named runtime function export. TypeScript
@@ -180,5 +180,6 @@ A negative specimen may declare an expected verification stage and diagnostic su
 
 Use the paired sources under `conformance/valid` and `conformance/invalid` for
 positive and negative implementation tests. A tool must fail closed on Core
-constructs and profile features it does not implement. This draft describes
-Portafilter's implemented subset pending review in VerifiedMark.
+constructs and profile features it does not implement. This profile reference
+describes Portafilter's implementation of frozen `verifiedmark-ts/0.1` as
+published in VerifiedMark `v0.2.4`.

@@ -22,9 +22,9 @@ which verifies decisions at the HTTP, JSON, and refresh boundaries. Run
 
 ## Reference
 
-- [Draft TypeScript profile](typescript-profile) covers supported types,
+- [TypeScript profile (`verifiedmark-ts/0.1`)](typescript-profile) covers supported types,
   capabilities, contracts, and scenarios.
-- [VerifiedMark Core 0.2.0 conformance](core-conformance) lists the checks
+- [VerifiedMark Core 0.2 conformance](core-conformance) lists the checks
   Portafilter implements and the remaining execution gaps.
 - [Site publishing](publishing-site) covers the GitHub Pages workflow.
 

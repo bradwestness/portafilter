@@ -36,11 +36,13 @@ jobs:
         with:
           repository: bradwestness/verifiedmark
           path: .verifiedmark-profile
-          ref: 440f4bcf4ec22079a4be5d0c66dba755922cddc6 # VerifiedMark v0.2.2
+          ref: a025b2b819ebeb2fa2d747ce01bcbe3bc9378dea # VerifiedMark v0.2.4
       - run: deno task conformance:reports .verifiedmark-reference .verifiedmark-profile
       - name: Check the shared TypeScript and checked JavaScript boundary
         run: |
           for profile in typescript javascript; do
             python3 .verifiedmark-profile/scripts/check-shared-execution.py "$profile" \
+              deno run --allow-read --allow-write --allow-run=deno,z3 "$PWD/cli.ts" verify --json
+            python3 .verifiedmark-profile/scripts/check-shared-execution.py --wide "$profile" \
               deno run --allow-read --allow-write --allow-run=deno,z3 "$PWD/cli.ts" verify --json
           done
