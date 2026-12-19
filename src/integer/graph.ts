@@ -33,6 +33,7 @@ export interface IntegerUnit {
   identity: string;
   basename: string;
   runnerModule: string;
+  document: SpecDocument;
   spec: Spec;
   fn: IntegerFunction;
   records: RecordShapes;
@@ -72,12 +73,10 @@ function validateDocument(document: SpecDocument, dependency: boolean): void {
       "Portable calls require paired Behavior modules with the same proof model.",
     );
   }
-  if (
-    document.sequences.length || document.functions.some((fn) => fn.machine)
-  ) {
+  if (document.functions.some((fn) => fn.machine)) {
     throw new VerificationError(
       "parse",
-      "Portable integer and byte modules cannot yet execute machine or sequence blocks.",
+      "Portable integer and byte modules cannot yet execute machine blocks.",
     );
   }
 }
@@ -280,6 +279,7 @@ export async function loadIntegerGraph(
       identity,
       basename,
       runnerModule,
+      document: paired,
       spec,
       fn,
       records: compiled.records,

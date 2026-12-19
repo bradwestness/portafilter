@@ -1,5 +1,6 @@
 import { tableCells } from "./table.ts";
 import { integerBody, invariantDeclarations } from "./integer/parse.ts";
+import { parseIntegerSequence } from "./integer/sequence.ts";
 import { integerWidth, optionType } from "./integer/expression.ts";
 import { overflowMode } from "./limits.ts";
 import { parseFuzz } from "./fuzz.ts";
@@ -326,8 +327,11 @@ export function parseSpec(
         : parseBody(lines, signature, constants, source, kind === "Interface")),
     } satisfies Spec;
   });
-  const sequences = blocks.filter(({ kind }) => kind === "Sequence").map(
-    ({ heading, content }) => parseSequence(heading, content, constants),
+  const { sequences, integerSequences } = parseSpecSequences(
+    blocks,
+    functions,
+    constants,
+    numeric,
   );
   for (const block of blocks.filter(({ kind }) => kind === "State Machine")) {
     attachMachine(functions, block);
@@ -336,7 +340,8 @@ export function parseSpec(
     title: core.title.split(" ")[0] ?? core.title,
     kind,
     functions,
-    sequences: [...sequences, ...functions.flatMap((fn) => fn.sequences ?? [])],
+    sequences,
+    integerSequences,
     implements: implementedInterfaces(part("Implements")),
     imports: (part("Imports")?.content ?? []).map(importRule),
     bindings: parseBindings(part("Bindings")?.content ?? []),
@@ -344,6 +349,35 @@ export function parseSpec(
       ? invariantDeclarations(part("Invariants")?.content ?? [])
       : undefined,
     integerConstants: numeric ? constantLines : undefined,
+  };
+}
+
+function parseSpecSequences(
+  blocks: readonly Block[],
+  functions: readonly Spec[],
+  constants: Constants,
+  numeric: boolean,
+) {
+  const top = blocks.filter(({ kind }) => kind === "Sequence");
+  if (numeric) {
+    return {
+      sequences: [],
+      integerSequences: [
+        ...top.map(({ heading, content }) =>
+          parseIntegerSequence(heading, content)
+        ),
+        ...functions.flatMap((fn) => fn.integers?.sequences ?? []),
+      ],
+    };
+  }
+  return {
+    sequences: [
+      ...top.map(({ heading, content }) =>
+        parseSequence(heading, content, constants)
+      ),
+      ...functions.flatMap((fn) => fn.sequences ?? []),
+    ],
+    integerSequences: undefined,
   };
 }
 

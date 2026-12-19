@@ -70,7 +70,7 @@ function matchCloseParen(text: string, open: number): number {
   return -1;
 }
 
-function splitArgs(text: string): string[] {
+export function splitArgs(text: string): string[] {
   if (!text.trim()) return [];
   const args: string[] = [];
   let start = 0;

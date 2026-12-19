@@ -1,4 +1,5 @@
 import type { VerifiedForeign } from "../attestations.ts";
+import { matchesDigest } from "../blake3.ts";
 import { type Spec, VerificationError } from "../model.ts";
 import { parseSpec } from "../spec.ts";
 import { modulePaths, regularPath } from "../workspace.ts";
@@ -88,9 +89,7 @@ async function attestedArtifact(
   }
   const bytes = await Deno.readFile(artifact);
   const relative = dependency.relative.slice(0, -".v.md".length);
-  const actual = "sha256:" +
-    new Uint8Array(await crypto.subtle.digest("SHA-256", bytes)).toHex();
-  if (dependency.artifactDigests[relative] !== actual) {
+  if (!await matchesDigest(bytes, dependency.artifactDigests[relative])) {
     return failure(`Trusted artifact digest does not match ${relative}.`);
   }
   return bytes;
@@ -124,6 +123,7 @@ export async function loadWasm(
       identity: path,
       basename,
       runnerModule,
+      document,
       spec,
       fn,
       records: {},

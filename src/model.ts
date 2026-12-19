@@ -1,4 +1,5 @@
 import type {
+  IntegerSequence,
   IntegerSpec,
   InvariantDeclaration,
 } from "./integer/expression.ts";
@@ -215,6 +216,7 @@ export interface SpecDocument {
   kind: "Behavior" | "Interface" | "Tests";
   functions: Spec[];
   sequences: Sequence[];
+  integerSequences?: IntegerSequence[];
   implements: string[];
   imports: SpecImport[];
   bindings: Map<string, string>;

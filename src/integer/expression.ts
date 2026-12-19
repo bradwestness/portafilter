@@ -99,12 +99,28 @@ export interface IntegerSimulation {
   }[];
 }
 
+export interface IntegerSequenceCall {
+  line: number;
+  receiver: string;
+  name: string;
+  rawArgs: string;
+  rawExpected?: string;
+  stdout?: string;
+}
+
+export interface IntegerSequence {
+  seed: number;
+  participants: Map<string, string | undefined>;
+  calls: IntegerSequenceCall[];
+}
+
 export interface IntegerSpec {
   requires: { line: number; condition: Expression }[];
   ensures: { line: number; when?: Expression; condition: Expression }[];
   examples: IntegerExample[];
   fuzz: IntegerFuzz[];
   simulations: IntegerSimulation[];
+  sequences?: IntegerSequence[];
 }
 
 export function binary(
