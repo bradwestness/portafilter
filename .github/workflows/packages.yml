@@ -26,14 +26,60 @@ jobs:
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - name: Classify changed paths
+        id: changes
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          if [ "$EVENT_NAME" != "pull_request" ]; then
+            echo "run_full=true" >> "$GITHUB_OUTPUT"
+            echo "Non-PR event ($EVENT_NAME); running full package check."
+            exit 0
+          fi
+
+          CHANGED_FILES=$(git diff --name-only "$BASE_SHA...$HEAD_SHA" 2>/dev/null || git diff --name-only HEAD^1 HEAD 2>/dev/null || true)
+          if [ -z "$CHANGED_FILES" ]; then
+            echo "run_full=true" >> "$GITHUB_OUTPUT"
+            echo "Could not determine changed files; running full package check."
+            exit 0
+          fi
+
+          run_full=false
+          while IFS= read -r file; do
+            [ -z "$file" ] && continue
+            case "$file" in
+              *.v.md)
+                run_full=true
+                ;;
+              docs/*|site/*|README.md|CHANGELOG.md|ROADMAP.md|AGENTS.md|CONTRIBUTING.md|SECURITY.md|LICENSE)
+                ;;
+              *)
+                run_full=true
+                ;;
+            esac
+          done <<< "$CHANGED_FILES"
+
+          echo "run_full=$run_full" >> "$GITHUB_OUTPUT"
+          if [ "$run_full" = "true" ]; then
+            echo "Code, config, or VerifiedMark spec changed; running full package check."
+          else
+            echo "Docs/site/prose-only PR detected; skipping package installation check."
+          fi
       - uses: denoland/setup-deno@v2
+        if: steps.changes.outputs.run_full == 'true'
         with:
           deno-version: v2.9.9
       - uses: actions/setup-node@v7
+        if: steps.changes.outputs.run_full == 'true'
         with:
           node-version: "22"
-      - run: sudo apt-get update && sudo apt-get install --no-install-recommends -y z3
-      - if: github.event_name == 'pull_request'
+      - if: steps.changes.outputs.run_full == 'true'
+        run: sudo apt-get update && sudo apt-get install --no-install-recommends -y z3
+      - if: github.event_name == 'pull_request' && steps.changes.outputs.run_full == 'true'
         run: deno task package:check
       - if: github.event_name == 'workflow_dispatch'
         env:
