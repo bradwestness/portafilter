@@ -2,8 +2,10 @@
 
 ## [Unreleased]
 
-- Dogfood VerifiedMark Core `0.3` (`verifiedmark-core/0.3`), Report `0.3`
-  (`verifiedmark-report/0.3`), and `verifiedmark-ts/0.2` across both
+## [0.4.0] - 2026-12-19
+
+- Support frozen VerifiedMark `v0.3.0` (`verifiedmark-core/0.3`), Report `0.3`
+  (`verifiedmark-report/0.3`), and frozen `verifiedmark-ts/0.2` across both
   TypeScript (`*.ts.v.md`) and checked JavaScript (`*.js.v.md`):
   - Emit per-subject `evidence[]` (`spec`, `spec_digest`, `core`, `profile`,
     `effective_policy`, `checked_inputs`, `eligible`) alongside `digests`, and
@@ -26,8 +28,8 @@
   - Support explicit `participant` and `actor` multi-receiver bindings in
     Mermaid sequence diagrams, rejecting duplicate aliases at `parse` and
     missing or ambiguous bound targets at `dependencies` (`#45`).
-  - Pin CI conformance checks to upstream VerifiedMark commit `f123861b` and
-    add `--probe-03` for both `typescript` and `javascript`.
+  - Pin CI conformance checks to frozen upstream VerifiedMark `v0.3.0`
+    (`ba12cc5e`) and run `--probe-03` for both `typescript` and `javascript`.
 
 ## [0.3.0] - 2026-12-18
 
