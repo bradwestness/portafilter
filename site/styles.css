@@ -225,6 +225,7 @@ h1 em {
 }
 .hero-figure img {
   width: 100%;
+  height: auto;
   aspect-ratio: 4 / 4.55;
   object-fit: cover;
 }
