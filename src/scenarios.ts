@@ -6,10 +6,15 @@ import {
 } from "./simulation.ts";
 import { loadScenarioImplementation } from "./compiler.ts";
 import { signatureKey } from "./domain.ts";
-import { equals, executeRunner, prepareRunner } from "./examples.ts";
+import {
+  checkSnapshot,
+  equals,
+  executeRunner,
+  prepareRunner,
+} from "./examples.ts";
 import type { Capability, Diagnostic, ScenarioStep, Spec } from "./model.ts";
 import { VerificationError } from "./model.ts";
-import { modulePaths } from "./workspace.ts";
+import { modulePaths, regularPath } from "./workspace.ts";
 
 interface EffectResult {
   scenarios: number;
@@ -22,29 +27,46 @@ export async function runEffects(
   path: string,
   spec: Spec,
 ): Promise<EffectResult> {
-  const { artifact } = modulePaths(path);
+  const { artifact, parent, basename } = modulePaths(path);
   if (
-    !artifact.endsWith(".ts") ||
     spec.given.length ||
     spec.contracts.length || spec.examples.length || spec.cases.length ||
     spec.fuzz.length || spec.machine || spec.topology
   ) {
     throw new VerificationError(
       "capabilities",
-      "Scenarios and simulations require a TypeScript module with executable host checks.",
+      "Scenarios and simulations require a module with executable host checks.",
     );
   }
-  const snapshot = `${temp}/implementation.ts`;
-  await Deno.writeTextFile(snapshot, await Deno.readTextFile(artifact));
-  const { signature, capabilities } = await loadScenarioImplementation(
+  const directory = await Deno.realPath(parent || ".");
+  const resolved = `${directory}/${basename}`;
+  if (!await regularPath(resolved)) {
+    throw new VerificationError(
+      "dependencies",
+      `Expected a regular paired file at ${artifact}.`,
+    );
+  }
+  const moduleFile = artifact.endsWith(".js")
+    ? "implementation.js"
+    : "implementation.ts";
+  const snapshot = `${temp}/${moduleFile}`;
+  await Deno.writeTextFile(snapshot, await Deno.readTextFile(resolved));
+  const { exports, extraExports } = await loadScenarioImplementation(
     temp,
     snapshot,
   );
-  checkHostCapabilities(spec, capabilities);
-  if (signatureKey(signature) !== signatureKey(spec.signature)) {
+  await checkSnapshot(temp, snapshot);
+  const primary =
+    exports.find(({ signature }) => signature.name === spec.signature.name) ??
+      exports[0];
+  checkHostCapabilities(spec, primary?.capabilities ?? []);
+  if (
+    extraExports.length || exports.length !== 1 || !primary ||
+    signatureKey(primary.signature) !== signatureKey(spec.signature)
+  ) {
     throw new VerificationError(
-      "check",
-      "The scenario signature must match the async export.",
+      "export",
+      "Behavior must declare every exported function with a matching signature.",
     );
   }
 
@@ -53,7 +75,7 @@ export async function runEffects(
     const runner = await prepareRunner(
       temp,
       "scenarios",
-      scenarioCode(spec, spec.scenarios),
+      scenarioCode(spec, spec.scenarios, moduleFile),
     );
     const result = checkScenarios(
       spec,
@@ -69,7 +91,7 @@ export async function runEffects(
   const runner = await prepareRunner(
     temp,
     "simulation",
-    scenarioCode(spec, planned.map(({ run }) => run)),
+    scenarioCode(spec, planned.map(({ run }) => run), moduleFile),
   );
   const result = checkSimulation(
     spec,

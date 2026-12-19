@@ -5,6 +5,7 @@ import {
   parseByteValue,
 } from "./examples.ts";
 import { parseIntegerFuzz } from "./fuzz.ts";
+import { parseIntegerSimulation } from "./simulate.ts";
 import { VerificationError } from "../model.ts";
 import { fencedSections, type SourceLine } from "../spec-blocks.ts";
 import {
@@ -273,6 +274,7 @@ export function integerBody(
     ensures: [],
     examples: [],
     fuzz: [],
+    simulations: [],
   };
   const subsection = body.findIndex(({ text }) => text.startsWith("#### "));
   const content = subsection < 0 ? body : body.slice(0, subsection);
@@ -313,6 +315,19 @@ export function integerBody(
       if (heading.text.startsWith("#### Case: ")) {
         plan.examples.push(
           integerCase(lines, heading, signature, declared, source),
+        );
+        continue;
+      }
+      if (heading.text.startsWith("#### Simulate ")) {
+        plan.simulations.push(
+          parseIntegerSimulation(
+            heading,
+            lines,
+            signature,
+            declared,
+            (value, line, scope) =>
+              new Parser(value, line, scope, declared).finish(),
+          ),
         );
         continue;
       }

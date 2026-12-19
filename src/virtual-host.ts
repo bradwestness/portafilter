@@ -106,7 +106,11 @@ for (const scenario of cases) {
 console.log(JSON.stringify(results));
 `;
 
-export function scenarioCode(spec: Spec, plans: VirtualRun[]): string {
+export function scenarioCode(
+  spec: Spec,
+  plans: VirtualRun[],
+  moduleFile = "implementation.ts",
+): string {
   const cases = plans.map(({ fixtures, steps, clock, seed }) => ({
     fixtures,
     clock,
@@ -120,7 +124,9 @@ export function scenarioCode(spec: Spec, plans: VirtualRun[]): string {
     ),
   }));
   const dispatch = dispatchCode(spec);
-  return `import { ${spec.signature.name} as runCase } from "./implementation.ts";\n` +
+  return `import { ${spec.signature.name} as runCase } from ${
+    JSON.stringify("./" + moduleFile)
+  };\n` +
     `const invoke = ${dispatch};\n` +
     types.join("\n") + JSON.stringify(cases) + ";\n" + virtualHost;
 }

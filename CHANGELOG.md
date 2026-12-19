@@ -2,6 +2,18 @@
 
 ## [Unreleased]
 
+- Execute portable BigInt `#### Simulate` multi-seed sweeps with `seed_start`,
+  optional `- Given` clauses, first-seed replay determinism checks, and exact
+  64-bit seed witnesses across both `.ts.v.md` and `.js.v.md`.
+- Unify Core §12 verification gate ordering (`parse` -> `dependencies` ->
+  `check` -> `capabilities` -> `export` -> `proof` -> `scenario` -> `simulate`)
+  across scalar, integer, and virtual-host pipelines, reporting effect
+  signature and unlisted-export failures at `export`.
+- Expand checked JavaScript (`.js.v.md`) parity to support `unit`/`void`
+  returns, `Uint8Array` bytes, `@typedef` aliases (`i32`, `i64`, immutable
+  `readonly` records, `Option<Record>`, finite string-literal unions for
+  `## State Machine`), virtual-host scenarios and simulations, and `## Tests`.
+
 ## [0.1.2] - 2026-12-18
 
 - Check JavaScript snapshots with Deno's `checkJs` option so shebangs stay

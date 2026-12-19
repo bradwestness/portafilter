@@ -220,13 +220,23 @@ export function interfaceOverlay(
   });
 }
 
-export async function refinementContracts(
+export async function resolveImplementedInterfaces(
   path: string,
   concrete: SpecDocument,
-): Promise<Map<string, Spec[]>> {
-  const result = new Map<string, Spec[]>();
+): Promise<SpecDocument[]> {
+  const result: SpecDocument[] = [];
   for (const title of new Set(concrete.implements)) {
-    const abstract = await resolveInterface(path, title);
+    result.push(await resolveInterface(path, title));
+  }
+  return result;
+}
+
+export function overlayInterfaces(
+  concrete: SpecDocument,
+  interfaces: readonly SpecDocument[],
+): Map<string, Spec[]> {
+  const result = new Map<string, Spec[]>();
+  for (const abstract of interfaces) {
     for (const overlay of interfaceOverlay(concrete, abstract)) {
       const name = overlay.signature.name;
       const entries = result.get(name) ?? [];
@@ -235,4 +245,14 @@ export async function refinementContracts(
     }
   }
   return result;
+}
+
+export async function refinementContracts(
+  path: string,
+  concrete: SpecDocument,
+): Promise<Map<string, Spec[]>> {
+  return overlayInterfaces(
+    concrete,
+    await resolveImplementedInterfaces(path, concrete),
+  );
 }

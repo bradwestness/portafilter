@@ -155,7 +155,7 @@ function url(input: string, line: SourceLine): string {
   return parseError(line, "Expected an absolute HTTP(S) URL.");
 }
 
-function clock(input: string, line: SourceLine): number {
+export function clock(input: string, line: SourceLine): number {
   const stamp = string(input, line);
   const time = Date.parse(stamp);
   if (
@@ -200,7 +200,7 @@ function fixture(input: string, line: SourceLine): Fixture {
   };
 }
 
-function addFixture(
+export function addFixture(
   fixtures: Fixture[],
   input: string,
   line: SourceLine,
@@ -417,7 +417,7 @@ export function parseSimulation(
   };
 }
 
-function simulationBounds(
+export function simulationBounds(
   heading: SourceLine,
 ): { seeds: number; start: bigint } {
   const [, count, first] =

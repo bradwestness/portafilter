@@ -38,12 +38,7 @@ export async function nativeSuite(
   core: CoreDocument,
 ): Promise<NativeSuite> {
   const { artifact } = modulePaths(path);
-  if (!artifact.endsWith(".ts")) {
-    throw new VerificationError(
-      "check",
-      "Native test suites require TypeScript.",
-    );
-  }
+  const js = artifact.endsWith(".js");
   const parts = sections(markdown);
   for (const section of parts.keys()) {
     if (
@@ -109,8 +104,16 @@ export async function nativeSuite(
   );
   const dispatch = [
     source,
-    `type ${resultType} = boolean | void;`,
-    `export function ${dispatcher}(test: string): ${resultType} {`,
+    ...(js
+      ? [
+        `/** @typedef {boolean | void} ${resultType} */`,
+        `/** @param {string} test @returns {${resultType}} */`,
+        `export function ${dispatcher}(test) {`,
+      ]
+      : [
+        `type ${resultType} = boolean | void;`,
+        `export function ${dispatcher}(test: string): ${resultType} {`,
+      ]),
     ...cases,
     "  return false;",
     "}",
