@@ -121,17 +121,19 @@ export function stringUnionTypedef(body: string): string[] | undefined {
 export function recordTypedef(
   typedef: Typedef,
   primitives: ReadonlyMap<string, string>,
-): Record<string, string> | undefined {
+): { fields: Record<string, string>; mutable: string[] } | undefined {
   const { body, comment } = typedef;
   if (!body.startsWith("{") || !body.endsWith("}")) return;
   const inner = body.slice(1, -1).trim();
   const entries = splitTopLevel(inner, ",;").filter(Boolean);
   const fields = new Map<string, string>();
+  const mutable: string[] = [];
   for (const entry of entries) {
-    const match = /^readonly\s+([A-Za-z_$][\w$]*)\s*:\s*([A-Za-z_$][\w$]*)$/
+    const match = /^(readonly\s+)?([A-Za-z_$][\w$]*)\s*:\s*([A-Za-z_$][\w$]*)$/
       .exec(entry);
-    const fieldName = match?.[1];
-    const fieldRaw = match?.[2];
+    const readonlyFlag = match?.[1];
+    const fieldName = match?.[2];
+    const fieldRaw = match?.[3];
     const fieldType = fieldRaw ? primitives.get(fieldRaw) : undefined;
     if (
       !fieldName || !fieldType || fieldName === "__proto__" ||
@@ -139,10 +141,11 @@ export function recordTypedef(
     ) {
       throw new Unsupported(
         comment,
-        "Record types require unique named readonly scalar fields.",
+        "Record types require unique named scalar fields.",
       );
     }
     fields.set(fieldName, fieldType);
+    if (!readonlyFlag) mutable.push(fieldName);
   }
   if (!fields.size) {
     throw new Unsupported(
@@ -150,7 +153,7 @@ export function recordTypedef(
       "A named record must declare at least one field.",
     );
   }
-  return Object.fromEntries(fields);
+  return { fields: Object.fromEntries(fields), mutable };
 }
 
 function attachedDoc(
@@ -256,12 +259,28 @@ export function resolveJsSignature(
   return { name, parameters, returns };
 }
 
+export function resolvePortableDocType(
+  rawType: string,
+  types: ReadonlyMap<string, string>,
+): string | undefined {
+  const direct = types.get(rawType);
+  if (direct) return direct;
+  const arrayMatch =
+    /^(?:readonly\s+([A-Za-z_$][\w$]*)\s*\[\]|ReadonlyArray<\s*([A-Za-z_$][\w$]*)\s*>)$/
+      .exec(rawType);
+  const elemRaw = arrayMatch?.[1] ?? arrayMatch?.[2];
+  if (elemRaw) {
+    const elem = types.get(elemRaw);
+    if (elem === "i32" || elem === "i64") return `Array<${elem}>`;
+  }
+}
+
 export function resolveOptionDocType(
   rawType: string,
   types: ReadonlyMap<string, string>,
   records: ReadonlySet<string>,
 ): string | undefined {
-  const direct = types.get(rawType);
+  const direct = resolvePortableDocType(rawType, types);
   if (direct) return direct;
   const parts = splitTopLevel(rawType, "|");
   if (parts.length !== 2) return;

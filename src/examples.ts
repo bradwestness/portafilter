@@ -10,6 +10,11 @@ import {
 import { run } from "./process.ts";
 
 export function equals(actual: Value, expected: Value): boolean {
+  if (Array.isArray(actual) || Array.isArray(expected)) {
+    return Array.isArray(actual) && Array.isArray(expected) &&
+      actual.length === expected.length &&
+      actual.every((item, index) => item === expected[index]);
+  }
   if (
     actual === null || expected === null || typeof actual !== "object" ||
     typeof expected !== "object"
@@ -19,7 +24,8 @@ export function equals(actual: Value, expected: Value): boolean {
   const entries = Object.entries(expected);
   return Object.keys(actual).length === entries.length &&
     entries.every(([key, value]) =>
-      Object.hasOwn(actual, key) && actual[key] === value
+      Object.hasOwn(actual, key) &&
+      (actual as Readonly<Record<string, unknown>>)[key] === value
     );
 }
 

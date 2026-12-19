@@ -1,4 +1,5 @@
 import type { Fixture } from "../model.ts";
+import type { ArrayValue } from "./arrays.ts";
 import type { BytesValue } from "./bytes.ts";
 
 export type Operator =
@@ -29,6 +30,8 @@ export type Expression =
   | { kind: "call"; name: string; args: Expression[] }
   | { kind: "bytes"; value: BytesValue }
   | { kind: "none" }
+  | { kind: "unit" }
+  | { kind: "old"; operand: Expression }
   | { kind: "unwrap"; field: string }
   | { kind: "length"; operand: Expression }
   | { kind: "load"; operand: Expression; index: Expression }
@@ -46,6 +49,7 @@ export type Expression =
   | { kind: "wrap"; width: number; operand: Expression };
 
 export type RecordShapes = Readonly<Record<string, Record<string, string>>>;
+export type MutableRecordFields = Readonly<Record<string, readonly string[]>>;
 
 export interface InvariantDeclaration {
   type: string;
@@ -62,6 +66,7 @@ export function optionType(type: string): string | undefined {
 export type IntegerValue =
   | IntegerScalar
   | BytesValue
+  | ArrayValue
   | null
   | Readonly<Record<string, IntegerScalar>>;
 
@@ -74,15 +79,27 @@ export interface IntegerExample {
   expected: IntegerCell;
 }
 
-export interface IntegerFuzz {
-  line: number;
-  runs: number;
-  ranges: {
+export type IntegerFuzzRange =
+  | {
     variable: string;
     kind: "int" | "bytes";
     min: bigint;
     max: bigint;
-  }[];
+  }
+  | {
+    variable: string;
+    kind: "buf";
+    lenMin: bigint;
+    lenMax: bigint;
+    valMin: bigint;
+    valMax: bigint;
+    element: "i32" | "i64" | "u8";
+  };
+
+export interface IntegerFuzz {
+  line: number;
+  runs: number;
+  ranges: IntegerFuzzRange[];
   properties: { line: number; condition: Expression }[];
 }
 

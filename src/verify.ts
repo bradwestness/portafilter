@@ -1,3 +1,4 @@
+import { checkScalarBudget } from "./budget.ts";
 import { type ForeignAttestation, indexAttestations } from "./attestations.ts";
 import { sha256Digest } from "./blake3.ts";
 import { isEffectDocument } from "./effect-sequence.ts";
@@ -257,6 +258,18 @@ async function verifyGraph(
         ...failure,
         spec: unit.path,
         target: failure.target ?? unit.spec.signature.name,
+      });
+      return;
+    }
+  }
+  for (const unit of units) {
+    activate(unit);
+    const budgetFailure = checkScalarBudget(unit);
+    if (budgetFailure) {
+      report.diagnostics.push({
+        ...budgetFailure,
+        spec: unit.path,
+        target: budgetFailure.target ?? unit.spec.signature.name,
       });
       return;
     }

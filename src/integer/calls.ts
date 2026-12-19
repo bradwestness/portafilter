@@ -1,7 +1,8 @@
 import { VerificationError } from "../model.ts";
+import { arrayElementWidth } from "./arrays.ts";
 import { integerWidth } from "./expression.ts";
 import { findCall, type IntegerUnit } from "./graph.ts";
-import { widthOf } from "./proof.ts";
+import { widthOf, widthsOf } from "./proof.ts";
 import { Encoder, sort, type Term, widthGuard, within } from "./smt.ts";
 
 export type PortableCall = (
@@ -14,10 +15,11 @@ export type PortableCall = (
 function abiSort(type: string): Term["sort"] {
   if (type === "boolean") return "Bool";
   if (type === "bytes") return "Bytes";
+  if (arrayElementWidth(type)) return "Array";
   if (integerWidth(type)) return "Int";
   throw new VerificationError(
     "dependencies",
-    "Portable calls currently accept scalar and byte ABI types.",
+    "Portable calls currently accept scalar, byte, and array ABI types.",
   );
 }
 
@@ -65,13 +67,21 @@ export function callEncoder(root: IntegerUnit): PortableCall {
               `Byte length exceeds the portable call domain for ${name}.`,
             );
           }
-          return [parameter, value];
+          return [parameter, width ? { ...value, width } : value];
         }),
       );
 
+      const allowedWidths = widthsOf(unit.spec, unit.records);
       const width = widthOf(unit.spec, unit.records);
       for (const contract of boundary ? [unit.spec, boundary] : [unit.spec]) {
-        const context = new Encoder(contract.overflow, width, false);
+        const context = new Encoder(
+          contract.overflow,
+          width,
+          false,
+          undefined,
+          undefined,
+          allowedWidths,
+        );
         for (const { condition } of contract.integers?.requires ?? []) {
           const test = sort(context.encode(condition, bindings, guard), "Bool");
           parent.require(
@@ -88,6 +98,8 @@ export function callEncoder(root: IntegerUnit): PortableCall {
         width,
         !unit.attested,
         unit.attested ? undefined : from(unit),
+        undefined,
+        allowedWidths,
       );
       const result = executable.encode(unit.fn.body, bindings, guard);
       const code = sort(result, abiSort(returns));
@@ -100,7 +112,7 @@ export function callEncoder(root: IntegerUnit): PortableCall {
         );
       }
       parent.obligations.push(...executable.obligations);
-      return result;
+      return returnWidth ? { ...result, width: returnWidth } : result;
     };
 
   return from(root);

@@ -1,12 +1,13 @@
 import type { PortableCall } from "./calls.ts";
-import { decodeString, stringDomain } from "../string-proof.ts";
+import { stringDomain } from "../string-proof.ts";
 import {
   fieldTerms,
   type Invariants,
   layout,
   returnFields,
 } from "./records.ts";
-import type { RecordShapes } from "./expression.ts";
+import { arrayElementWidth } from "./arrays.ts";
+import type { Expression, RecordShapes } from "./expression.ts";
 import {
   type Diagnostic,
   type OverflowMode,
@@ -15,58 +16,48 @@ import {
 } from "../model.ts";
 import { solve } from "../solver.ts";
 import { solverVerdict } from "../solver-verdict.ts";
-import { type IntegerScalar, integerWidth, optionType } from "./expression.ts";
+import { integerWidth, optionType } from "./expression.ts";
 import type { IntegerFunction } from "./lower.ts";
 import {
   conjunction,
   Encoder,
-  type Obligation,
-  solverSort,
   sort,
   type Term,
   widthGuard,
   within,
 } from "./smt.ts";
+import { decodeWitness, type ProofGoal, type ProofQuery } from "./witness.ts";
 
-interface Query extends Obligation {
-  line?: number;
-  postcondition?: boolean;
-}
-
-interface Goal {
-  header: string[];
-  given: string;
-  requires: Query[];
-  checks: Query[];
-  inputs: Map<string, Term>;
-  outputs: Map<string, Term>;
-}
-
-export function widthOf(spec: Spec, records: RecordShapes): number {
+export function widthsOf(spec: Spec, records: RecordShapes): Set<number> {
   const parameters = [...spec.signature.parameters, {
     name: "result",
     type: spec.signature.returns,
   }];
-  const widths = new Set(
-    parameters.flatMap(({ name, type }) =>
-      layout(name, type, records).flatMap(([, primitive]) =>
-        integerWidth(primitive) ?? []
-      )
-    ),
-  );
-  if (widths.size > 1) {
-    throw new VerificationError(
-      "check",
-      "Mixed-width integer signatures require an explicit conversion model.",
-    );
+  const widths = new Set<number>();
+  for (const { name, type } of parameters) {
+    for (const [, primitive] of layout(name, type, records)) {
+      const w = integerWidth(primitive) ?? arrayElementWidth(primitive);
+      if (w) widths.add(w);
+    }
   }
-  return widths.values().next().value ?? 64;
+  if (!widths.size) widths.add(64);
+  return widths;
+}
+
+export function widthOf(spec: Spec, records: RecordShapes): number {
+  return Math.max(...widthsOf(spec, records));
+}
+
+function sortFor(type: string): Term["sort"] {
+  if (type === "boolean") return "Bool";
+  if (type === "bytes") return "Bytes";
+  if (arrayElementWidth(type)) return "Array";
+  return "Int";
 }
 
 function inputDomain(
   spec: Spec,
   records: RecordShapes,
-  width: number,
 ): { inputs: Map<string, Term>; header: string[] } {
   const inputs = new Map<string, Term>();
   const header = ["(set-logic ALL)", "(set-option :timeout 3000)"];
@@ -75,21 +66,148 @@ function inputDomain(
   );
   for (const [index, [name, type]] of parameters.entries()) {
     const code = `p${index}`;
-    const sort = type === "boolean"
-      ? "Bool"
-      : type === "bytes"
-      ? "Bytes"
-      : "Int";
-    inputs.set(name, { code, sort });
-    if (sort === "Bytes") {
+    const termSort = sortFor(type);
+    const elemWidth = arrayElementWidth(type);
+    if (termSort === "Bytes") {
+      inputs.set(name, { code, sort: "Bytes" });
       header.push(
         ...stringDomain(code, 255),
         `(assert ${widthGuard(code)})`,
       );
-    } else header.push(`(declare-const ${code} ${sort})`);
-    if (sort === "Int") header.push(`(assert ${within(code, width)})`);
+    } else if (termSort === "Array" && elemWidth) {
+      const lenCode = `${code}_len`;
+      inputs.set(name, {
+        code,
+        sort: "Array",
+        lengthCode: lenCode,
+        elementWidth: elemWidth,
+      });
+      header.push(
+        `(declare-const ${code} (Array Int Int))`,
+        `(declare-const ${lenCode} Int)`,
+        `(assert (and (<= 0 ${lenCode}) (<= ${lenCode} 9007199254740991)))`,
+        `(assert (forall ((ai Int)) (=> (and (<= 0 ai) (< ai ${lenCode})) ${
+          within(`(select ${code} ai)`, elemWidth)
+        })))`,
+      );
+    } else if (termSort === "Int") {
+      const width = integerWidth(type) ?? 64;
+      inputs.set(name, { code, sort: "Int", width });
+      header.push(
+        `(declare-const ${code} Int)`,
+        `(assert ${within(code, width)})`,
+      );
+    } else {
+      inputs.set(name, { code, sort: "Bool" });
+      header.push(`(declare-const ${code} Bool)`);
+    }
   }
   return { inputs, header };
+}
+
+function checkExitInvariants(
+  spec: Spec,
+  invariants: Invariants,
+  width: number,
+  allowedWidths: ReadonlySet<number>,
+  given: string,
+  postInputs: ReadonlyMap<string, Term>,
+  outputs: ReadonlyMap<string, Term>,
+  checks: ProofQuery[],
+): void {
+  const inner = optionType(spec.signature.returns);
+  const invariantType = inner ?? spec.signature.returns;
+  const fieldScope = fieldTerms(inner ? "result#payload" : "result", outputs);
+  const invariantGuard = conjunction([
+    given,
+    outputs.get("result#present")?.code ?? "true",
+  ]);
+  for (const { line, expression } of invariants.get(invariantType) ?? []) {
+    const context = new Encoder(
+      spec.overflow,
+      width,
+      false,
+      undefined,
+      undefined,
+      allowedWidths,
+    );
+    const condition = sort(
+      context.encode(expression, fieldScope, invariantGuard),
+      "Bool",
+    );
+    checks.push(...context.obligations.map((check) => ({ ...check, line })), {
+      test: `(and ${invariantGuard} (not ${condition}))`,
+      line,
+      postcondition: true,
+      message:
+        `Z3 found an input that violates the ${invariantType} invariant.`,
+    });
+  }
+  for (const param of spec.signature.parameters) {
+    if (!param.mutable) continue;
+    const scope = fieldTerms(param.name, postInputs);
+    for (const { line, expression } of invariants.get(param.type) ?? []) {
+      const context = new Encoder(
+        spec.overflow,
+        width,
+        false,
+        undefined,
+        undefined,
+        allowedWidths,
+      );
+      const condition = sort(context.encode(expression, scope, given), "Bool");
+      checks.push(
+        ...context.obligations.map((check) => ({ ...check, line })),
+        {
+          test: `(and ${given} (not ${condition}))`,
+          line,
+          postcondition: true,
+          message:
+            `Z3 found an input that violates the ${param.type} exit invariant on ${param.name}.`,
+        },
+      );
+    }
+  }
+}
+
+function encodeMutations(
+  spec: Spec,
+  implementation: IntegerFunction,
+  records: RecordShapes,
+  inputs: ReadonlyMap<string, Term>,
+  runtime: Encoder,
+  given: string,
+): Map<string, Term> {
+  const postInputs = new Map(inputs);
+  const mutations = implementation.mutations;
+  if (!mutations) return postInputs;
+  const fieldTypes = new Map(
+    spec.signature.parameters.flatMap(({ name, type }) =>
+      layout(name, type, records)
+    ),
+  );
+  for (const [key, expr] of Object.entries(mutations)) {
+    const fieldType = fieldTypes.get(key);
+    if (!fieldType) {
+      throw new VerificationError("check", `Unknown mutated field ${key}.`);
+    }
+    const term = runtime.encode(expr, inputs, given);
+    const expected = sortFor(fieldType);
+    const value = sort(term, expected);
+    const fieldWidth = integerWidth(fieldType);
+    if (fieldWidth && term.bits?.width !== fieldWidth) {
+      runtime.require(
+        within(value, fieldWidth),
+        given,
+        `Mutated field ${key} exceeds signed i${fieldWidth}.`,
+      );
+    }
+    postInputs.set(
+      key,
+      fieldWidth ? { ...term, width: fieldWidth } : term,
+    );
+  }
+  return postInputs;
 }
 
 function goal(
@@ -99,14 +217,15 @@ function goal(
   invariants: Invariants,
   runtimeMode: OverflowMode,
   call?: PortableCall,
-): Goal {
+): ProofGoal {
   const plan = spec.integers;
   if (!plan) {
     throw new VerificationError("tool", "Missing integer specification.");
   }
-  const width = widthOf(spec, records);
-  const { header, inputs } = inputDomain(spec, records, width);
-  const requires: Query[] = [];
+  const allowedWidths = widthsOf(spec, records);
+  const width = Math.max(...allowedWidths);
+  const { header, inputs } = inputDomain(spec, records);
+  const requires: ProofQuery[] = [];
   const assumptions: string[] = [];
   const entry = spec.signature.parameters.flatMap(({ name, type }) =>
     (invariants.get(type) ?? []).map(({ line, expression }) => ({
@@ -121,7 +240,14 @@ function goal(
       ...plan.requires.map((clause) => ({ ...clause, scope: inputs })),
     ]
   ) {
-    const context = new Encoder(spec.overflow, width, false);
+    const context = new Encoder(
+      spec.overflow,
+      width,
+      false,
+      undefined,
+      undefined,
+      allowedWidths,
+    );
     assumptions.push(
       sort(context.encode(condition, scope, conjunction(assumptions)), "Bool"),
     );
@@ -129,52 +255,61 @@ function goal(
   }
 
   const given = conjunction(assumptions);
-  const runtime = new Encoder(runtimeMode, width, true, call);
+  const runtime = new Encoder(
+    runtimeMode,
+    width,
+    true,
+    call,
+    undefined,
+    allowedWidths,
+  );
+  const postInputs = encodeMutations(
+    spec,
+    implementation,
+    records,
+    inputs,
+    runtime,
+    given,
+  );
   const outputs = new Map<string, Term>();
   for (const field of returnFields(implementation.body, spec, records)) {
     const result = runtime.encode(field.expression, inputs, given);
-    const expected = field.type === "boolean"
-      ? "Bool"
-      : field.type === "bytes"
-      ? "Bytes"
-      : "Int";
+    const expected = sortFor(field.type);
     const value = sort(result, expected);
-    if (expected === "Int" && result.bits?.width !== width) {
+    const returnWidth = integerWidth(field.type);
+    if (returnWidth && result.bits?.width !== returnWidth) {
       runtime.require(
-        within(value, width),
+        within(value, returnWidth),
         given,
-        `Return value exceeds signed i${width}.`,
+        `Return value exceeds signed i${returnWidth}.`,
       );
     }
-    outputs.set(field.name, result);
-  }
-  const checks: Query[] = [...runtime.obligations];
-  const inner = optionType(spec.signature.returns);
-  const invariantType = inner ?? spec.signature.returns;
-  const fieldScope = fieldTerms(inner ? "result#payload" : "result", outputs);
-  const invariantGuard = conjunction([
-    given,
-    outputs.get("result#present")?.code ?? "true",
-  ]);
-  for (
-    const { line, expression } of invariants.get(invariantType) ?? []
-  ) {
-    const context = new Encoder(spec.overflow, width, false);
-    const condition = sort(
-      context.encode(expression, fieldScope, invariantGuard),
-      "Bool",
+    outputs.set(
+      field.name,
+      returnWidth ? { ...result, width: returnWidth } : result,
     );
-    checks.push(...context.obligations.map((check) => ({ ...check, line })), {
-      test: `(and ${invariantGuard} (not ${condition}))`,
-      line,
-      postcondition: true,
-      message:
-        `Z3 found an input that violates the ${invariantType} invariant.`,
-    });
   }
-  const postNames = new Map([...inputs, ...outputs]);
+  const checks: ProofQuery[] = [...runtime.obligations];
+  checkExitInvariants(
+    spec,
+    invariants,
+    width,
+    allowedWidths,
+    given,
+    postInputs,
+    outputs,
+    checks,
+  );
+  const postNames = new Map([...postInputs, ...outputs]);
   for (const clause of plan.ensures) {
-    const context = new Encoder(spec.overflow, width, false);
+    const context = new Encoder(
+      spec.overflow,
+      width,
+      false,
+      undefined,
+      inputs,
+      allowedWidths,
+    );
     const when = clause.when
       ? sort(context.encode(clause.when, inputs, given), "Bool")
       : "true";
@@ -200,88 +335,16 @@ function query(test: string): string[] {
   return ["(push)", `(assert ${test})`, "(check-sat)", "(pop)"];
 }
 
-function decoded(raw: string): IntegerScalar {
-  if (raw === "true" || raw === "false") return raw === "true";
-  if (raw.startsWith('"')) {
-    return [...decodeString(raw)].map((unit) =>
-      unit.charCodeAt(0).toString(16).padStart(2, "0")
-    ).join("");
-  }
-  const negative = /^\(-\s+(\d+)\)$/.exec(raw)?.[1];
-  return negative ? "-" + negative : raw;
-}
-
-async function witness(
-  goal: Goal,
-  failure: Query,
-): Promise<Diagnostic["witness"]> {
-  const outputs = failure.postcondition ? [...goal.outputs] : [];
-  const symbols = [
-    ...[...goal.inputs.values()].map(({ code }) => code),
-    ...outputs.map((_, index) => `out${index}`),
-  ];
-  if (!symbols.length) return { kind: "smt", inputs: {} };
-  const result = await solve([
-    ...goal.header,
-    `(assert ${failure.test})`,
-    ...outputs.map(([, term], index) =>
-      `(define-fun out${index} () ${solverSort(term)} ${term.code})`
-    ),
-    "(check-sat)",
-    `(get-value (${symbols.join(" ")}))`,
-  ]);
-  const values = new Map(
-    [...result.matchAll(
-      /\((p\d+|out\d+)\s+(true|false|\d+|\(-\s+\d+\)|"[^"]*")\)/g,
-    )]
-      .map(([, symbol, value]) => [symbol, decoded(value ?? "")]),
-  );
-  const decodedValue = (symbol: string): IntegerScalar => {
-    const value = values.get(symbol);
-    if (value === undefined) {
-      throw new VerificationError(
-        "tool",
-        "The Z3 integer counterexample could not be decoded.",
-      );
-    }
-    return value;
-  };
-  const returned = new Map(outputs.map(([name], index) => [
-    name,
-    decodedValue(`out${index}`),
-  ]));
-  const fieldPrefix = returned.has("result#present")
-    ? "result#payload."
-    : "result.";
-  const actual = returned.get("result") ??
-    (returned.get("result#present") === false
-      ? null
-      : returned.size
-      ? Object.fromEntries(
-        [...returned].filter(([name]) => name.startsWith(fieldPrefix)).map((
-          [name, value],
-        ) => [name.slice(fieldPrefix.length), value]),
-      )
-      : undefined);
-  return {
-    kind: "smt",
-    inputs: Object.fromEntries(
-      [...goal.inputs].map(([name, { code }]) => [name, decodedValue(code)]),
-    ),
-    actual,
-  };
-}
-
 async function checkQueries(
-  goal: Goal,
+  proofGoal: ProofGoal,
 ): Promise<{ proved: number; failure?: Diagnostic }> {
   const checks = [
-    ...goal.requires,
-    { test: goal.given, message: "" },
-    ...goal.checks,
+    ...proofGoal.requires,
+    { test: proofGoal.given, message: "" },
+    ...proofGoal.checks,
   ];
   const verdicts = (await solve([
-    ...goal.header,
+    ...proofGoal.header,
     ...checks.flatMap(({ test }) => query(test)),
   ])).split(/\s+/);
   if (verdicts.length !== checks.length) {
@@ -293,7 +356,7 @@ async function checkQueries(
   let proved = 0;
   for (const [index, check] of checks.entries()) {
     const verdict = solverVerdict(verdicts[index] ?? "");
-    if (index === goal.requires.length) {
+    if (index === proofGoal.requires.length) {
       if (verdict !== "satisfiable") {
         throw new VerificationError(
           "proof",
@@ -322,7 +385,7 @@ async function checkQueries(
         severity: "error",
         message: check.message,
         line: check.line,
-        witness: await witness(goal, check),
+        witness: await decodeWitness(proofGoal, check),
       },
     };
   }
@@ -343,19 +406,29 @@ export function validateIntegerInterface(spec: Spec): void {
       "Interfaces contain contracts and prose.",
     );
   }
-  const width = widthOf(spec, {});
-  const { inputs } = inputDomain(spec, {}, width);
+  const allowedWidths = widthsOf(spec, {});
+  const width = Math.max(...allowedWidths);
+  const { inputs } = inputDomain(spec, {});
   const output = spec.signature.returns;
-  const sortName = output === "bytes"
-    ? "Bytes"
-    : output === "boolean"
-    ? "Bool"
-    : "Int";
-  const posts = new Map<string, Term>([...inputs, ["result", {
-    code: "result",
-    sort: sortName,
-  }]]);
-  const encoder = new Encoder(spec.overflow, width, false);
+  const posts = new Map<string, Term>(inputs);
+  if (output !== "void") {
+    const elemWidth = arrayElementWidth(output);
+    posts.set("result", {
+      code: "result",
+      sort: sortFor(output),
+      width: integerWidth(output),
+      lengthCode: elemWidth ? "result_len" : undefined,
+      elementWidth: elemWidth,
+    });
+  }
+  const encoder = new Encoder(
+    spec.overflow,
+    width,
+    false,
+    undefined,
+    inputs,
+    allowedWidths,
+  );
   for (const { condition, line } of plan.requires) {
     validateInterfaceClause(encoder, condition, inputs, line);
   }
@@ -367,7 +440,7 @@ export function validateIntegerInterface(spec: Spec): void {
 
 function validateInterfaceClause(
   encoder: Encoder,
-  condition: import("./expression.ts").Expression,
+  condition: Expression,
   scope: ReadonlyMap<string, Term>,
   line: number,
 ): void {

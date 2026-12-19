@@ -1,6 +1,13 @@
+import { checkIntegerBudget } from "../budget.ts";
 import { type IntegerUnit, loadIntegerGraph } from "./graph.ts";
 import { callEncoder } from "./calls.ts";
 import { readFixtureBytes } from "../cases.ts";
+import {
+  arrayElementWidth,
+  type ArrayValue,
+  arrayWitness,
+  isArray,
+} from "./arrays.ts";
 import { type BytesValue, byteWitness, isBytes } from "./bytes.ts";
 import { checkFuzzInputs, checkIntegerFuzz, fuzzRuns } from "./fuzz.ts";
 import { checkIntegerSequences } from "./sequence.ts";
@@ -119,6 +126,17 @@ export async function verifyIntegers(
       }
     }
   }
+  for (const unit of units) {
+    const budgetFailure = checkIntegerBudget(unit);
+    if (budgetFailure) {
+      result.failure = {
+        ...budgetFailure,
+        spec: unit.path,
+        target: unit.fn.signature.name,
+      };
+      return result;
+    }
+  }
   for (const [index, unit] of units.entries()) {
     try {
       const failure = await runConcrete(temp, index, unit, result);
@@ -205,11 +223,21 @@ export function valid(
   type: string,
   records: RecordShapes,
 ): boolean {
+  if (type === "void") return value === null;
   const inner = optionType(type);
   if (inner) return value === null || valid(value, inner, records);
   if (value === null) return false;
   if (type === "bytes") return isBytes(value);
   if (isBytes(value)) return false;
+  const elemWidth = arrayElementWidth(type);
+  if (elemWidth) {
+    return isArray(value) &&
+      value.array.every((item) =>
+        typeof item === "string" &&
+        BigInt.asIntN(elemWidth, BigInt(item)) === BigInt(item)
+      );
+  }
+  if (isArray(value)) return false;
   if (type === "boolean") return typeof value === "boolean";
   const width = integerWidth(type);
   if (width) {
@@ -253,6 +281,9 @@ function exampleInput(
 export function generate(value: IntegerValue): string {
   if (value === null) return "null";
   if (isBytes(value)) return `new Uint8Array(${JSON.stringify(value.bytes)})`;
+  if (isArray(value)) {
+    return `[${value.array.map((item) => generate(item)).join(", ")}]`;
+  }
   if (typeof value === "string") return `BigInt(${JSON.stringify(value)})`;
   if (typeof value === "boolean") return String(value);
   return `{${
@@ -264,13 +295,15 @@ export function generate(value: IntegerValue): string {
 
 export function flattened(
   inputs: Record<string, IntegerValue>,
-): [string, IntegerScalar | BytesValue][] {
-  return Object.entries(inputs).flatMap<[string, IntegerScalar | BytesValue]>((
+): [string, IntegerScalar | BytesValue | ArrayValue][] {
+  return Object.entries(inputs).flatMap<
+    [string, IntegerScalar | BytesValue | ArrayValue]
+  >((
     [name, value],
   ) =>
     value === null
       ? []
-      : typeof value === "object" && !isBytes(value)
+      : typeof value === "object" && !isBytes(value) && !isArray(value)
       ? Object.entries(value).map<[string, IntegerScalar]>((
         [field, value],
       ) => [name + "." + field, value])
@@ -287,7 +320,10 @@ export function satisfiesInvariant(
   return spec.signature.parameters.every(({ name, type }) => {
     const rules = constraints.get(type) ?? [];
     const value = inputs[name];
-    if (value === null || typeof value !== "object" || isBytes(value)) {
+    if (
+      value === null || typeof value !== "object" || isBytes(value) ||
+      isArray(value)
+    ) {
       return rules.length === 0;
     }
     const terms = new Map(
@@ -384,12 +420,12 @@ async function executeInputs(
     `import { ${spec.signature.name} as invoke } from ${
       JSON.stringify("./modules/" + runnerModule)
     };`,
+    `const encode = (v: unknown): unknown => v === undefined ? null : typeof v === "bigint" ? String(v) : v instanceof Uint8Array ? { bytes: [...v] } : Array.isArray(v) ? { array: v.map((item) => typeof item === "bigint" ? String(item) : item) } : v && typeof v === "object" ? Object.fromEntries(Object.entries(v).map(([k, val]) => [k, encode(val)])) : v;`,
     `const outputs = [${
-      inputs.map((args) => `invoke(${args.map(generate).join(", ")})`).join(
-        ", ",
-      )
+      inputs.map((args) => `encode(invoke(${args.map(generate).join(", ")}))`)
+        .join(", ")
     }];`,
-    'console.log(JSON.stringify(outputs, (_key, value: unknown) => typeof value === "bigint" ? String(value) : value instanceof Uint8Array ? { bytes: [...value] } : value));',
+    "console.log(JSON.stringify(outputs));",
   ].join("\n");
   return await executeRunner<IntegerValue[]>(
     temp,
@@ -406,13 +442,28 @@ export function matchExample(
       actual.bytes.length === expected.bytes.length &&
       actual.bytes.every((value, index) => value === expected.bytes[index]);
   }
+  if (isArray(actual) || isArray(expected)) {
+    return isArray(actual) && isArray(expected) &&
+      actual.array.length === expected.array.length &&
+      actual.array.every((value, index) => value === expected.array[index]);
+  }
   return equals(actual, expected);
 }
 
 export function exampleValue(
   value: IntegerValue | undefined,
 ): import("../model.ts").Value | undefined {
-  return isBytes(value) ? byteWitness(value) : value;
+  if (isBytes(value)) return byteWitness(value);
+  if (isArray(value)) return arrayWitness(value);
+  return value;
+}
+
+export function witnessInput(
+  value: IntegerScalar | BytesValue | ArrayValue,
+): IntegerScalar | string[] {
+  if (isBytes(value)) return byteWitness(value);
+  if (isArray(value)) return arrayWitness(value);
+  return value;
 }
 
 function exampleFailure(
@@ -430,9 +481,7 @@ function exampleFailure(
       kind: "example",
       seed: row.seed ?? 0,
       inputs: Object.fromEntries(
-        flattened(inputs).map((
-          [name, value],
-        ) => [name, isBytes(value) ? byteWitness(value) : value]),
+        flattened(inputs).map(([name, value]) => [name, witnessInput(value)]),
       ),
       expected: exampleValue(row.expected),
       actual: exampleValue(actual),

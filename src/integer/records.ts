@@ -1,4 +1,5 @@
 import { type Spec, type SpecDocument, VerificationError } from "../model.ts";
+import { arrayElement } from "./arrays.ts";
 import {
   type Expression,
   integerWidth,
@@ -26,7 +27,10 @@ export function layout(
   type: string,
   records: RecordShapes,
 ): [string, string][] {
-  if (type === "boolean" || type === "bytes" || integerWidth(type)) {
+  if (
+    type === "boolean" || type === "bytes" || type === "void" ||
+    integerWidth(type) || arrayElement(type)
+  ) {
     return [[name, type]];
   }
   const record = fields(optionType(type) ?? type, records);
@@ -60,13 +64,18 @@ export function invariants(
       Object.keys(record),
       document.integerConstants ?? [],
     );
-    const width = Object.values(record).map(integerWidth).find((value) =>
-      value !== undefined
-    ) ?? 64;
+    const widths = new Set(
+      Object.values(record).flatMap((type) => integerWidth(type) ?? []),
+    );
+    const width = widths.size ? Math.max(...widths) : 64;
     const terms = new Map(
       Object.entries(record).map(([name, type], index): [string, Term] => [
         name,
-        { sort: type === "boolean" ? "Bool" : "Int", code: `field${index}` },
+        {
+          sort: type === "boolean" ? "Bool" : "Int",
+          code: `field${index}`,
+          width: integerWidth(type),
+        },
       ]),
     );
     try {
@@ -75,6 +84,9 @@ export function invariants(
           document.functions[0]?.overflow ?? "unbounded",
           width,
           false,
+          undefined,
+          undefined,
+          widths.size ? widths : new Set([64]),
         ).encode(expression, terms, "true"),
         "Bool",
       );
@@ -170,6 +182,7 @@ export function returnFields(
   records: RecordShapes,
 ): { name: string; type: string; expression: Expression }[] {
   const type = spec.signature.returns;
+  if (type === "void") return [];
   const optional = optionType(type);
   const shape = fields(optional ?? type, records);
   if (!shape) {

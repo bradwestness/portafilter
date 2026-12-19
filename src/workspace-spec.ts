@@ -1,12 +1,13 @@
 import { readMarkdown } from "./read-spec.ts";
 import { parseCore } from "./core/document.ts";
 import {
+  type BudgetLimit,
   type Capability,
   type OverflowMode,
   type SpecDocument,
   VerificationError,
 } from "./model.ts";
-import { overflowMode } from "./limits.ts";
+import { parseLimits } from "./limits.ts";
 import { effectivePermissions } from "./permissions.ts";
 import { parseBindings, parseSpec } from "./spec.ts";
 import {
@@ -19,6 +20,7 @@ import {
 interface Manifest {
   permissions?: Capability[];
   overflow?: OverflowMode;
+  budget?: BudgetLimit;
   bindings: Map<string, string>;
 }
 
@@ -26,6 +28,7 @@ async function manifests(path: string): Promise<Manifest> {
   const bindings = new Map<string, string>();
   let permissions: Capability[] | undefined;
   let overflow: OverflowMode | undefined;
+  let budget: BudgetLimit | undefined;
   const directories = await ancestorDirectories(
     modulePaths(path).parent || ".",
   );
@@ -55,7 +58,9 @@ async function manifests(path: string): Promise<Manifest> {
         if (kind === "Permissions") {
           permissions = effectivePermissions(content, permissions);
         } else if (kind === "Limits") {
-          overflow = overflowMode(content[0]?.text, overflow);
+          const parsed = parseLimits(content, { overflow, budget });
+          overflow = parsed.overflow;
+          budget = parsed.budget;
         } else if (kind === "Bindings") {
           for (const [target, source] of parseBindings(content)) {
             bindings.set(target, source);
@@ -81,7 +86,7 @@ async function manifests(path: string): Promise<Manifest> {
       throw error;
     }
   }
-  return { permissions, overflow, bindings };
+  return { permissions, overflow, budget, bindings };
 }
 
 export async function inherited(path: string): Promise<Manifest> {
@@ -92,11 +97,13 @@ export async function readSpec(
   path: string,
   markdown?: string,
 ): Promise<SpecDocument> {
-  const { permissions, overflow, bindings } = await manifests(path);
+  const { permissions, overflow, budget, bindings } = await manifests(path);
   const document = parseSpec(
     markdown ?? await readMarkdown(path),
     permissions,
     overflow,
+    false,
+    budget,
   );
   return {
     ...document,

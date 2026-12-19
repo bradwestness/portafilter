@@ -23,7 +23,11 @@ import {
   workspaceRoot,
 } from "../workspace.ts";
 import { readSpec } from "../workspace-spec.ts";
-import type { Expression, RecordShapes } from "./expression.ts";
+import type {
+  Expression,
+  MutableRecordFields,
+  RecordShapes,
+} from "./expression.ts";
 import type { IntegerFunction } from "./lower.ts";
 import { type Invariants, invariants } from "./records.ts";
 
@@ -37,6 +41,7 @@ export interface IntegerUnit {
   spec: Spec;
   fn: IntegerFunction;
   records: RecordShapes;
+  mutableRecords: MutableRecordFields;
   constraints: Invariants;
   locals: Map<string, IntegerUnit>;
   dependencies: Map<string, ImportLink<IntegerUnit>>;
@@ -104,9 +109,49 @@ function checkIntegerCapabilities(document: SpecDocument): void {
   }
 }
 
+function checkRecordMutability(
+  spec: Spec,
+  records: RecordShapes,
+  mutableRecords: MutableRecordFields,
+): void {
+  const seenMutTypes = new Set<string>();
+  const allRecordParams = spec.signature.parameters.filter(({ type }) =>
+    Object.hasOwn(records, type)
+  );
+  for (const param of spec.signature.parameters) {
+    const isRecord = Object.hasOwn(records, param.type);
+    const hasMutable = (mutableRecords[param.type]?.length ?? 0) > 0;
+    if (param.mutable) {
+      if (!isRecord || !hasMutable) {
+        throw new VerificationError(
+          "check",
+          `Mutable parameter ${param.name} requires a record type with non-readonly fields.`,
+        );
+      }
+      if (
+        seenMutTypes.has(param.type) ||
+        allRecordParams.filter(({ type }) => type === param.type).length > 1
+      ) {
+        throw new VerificationError(
+          "check",
+          `Multiple parameters of mutable record type ${param.type} could alias.`,
+        );
+      }
+      seenMutTypes.add(param.type);
+    } else if (isRecord && hasMutable) {
+      throw new VerificationError(
+        "check",
+        `Record parameter ${param.name} has mutable fields; declare mut ${param.type} or mark all fields readonly.`,
+      );
+    }
+  }
+}
+
 function exportsMatch(
   document: SpecDocument,
   functions: IntegerFunction[],
+  records: RecordShapes,
+  mutableRecords: MutableRecordFields,
 ): { spec: Spec; fn: IntegerFunction }[] {
   const byName = new Map(functions.map((fn) => [fn.signature.name, fn]));
   if (byName.size !== document.functions.length) {
@@ -123,6 +168,7 @@ function exportsMatch(
         `The integer signature for ${spec.signature.name} must match its named export.`,
       );
     }
+    checkRecordMutability(spec, records, mutableRecords);
     return { spec, fn };
   });
 }
@@ -168,6 +214,9 @@ function validateCalls(units: IntegerUnit[]): void {
     }
     active.add(unit);
     for (const name of calls(unit.fn.body)) visit(findCall(unit, name).unit);
+    for (const mutation of Object.values(unit.fn.mutations ?? {})) {
+      for (const name of calls(mutation)) visit(findCall(unit, name).unit);
+    }
     active.delete(unit);
     done.add(unit);
   }
@@ -272,7 +321,13 @@ export async function loadIntegerGraph(
     checkIntegerCapabilities(paired);
     const overlays = overlayInterfaces(paired, implemented);
     const locals = new Map<string, IntegerUnit>();
-    const units: IntegerUnit[] = exportsMatch(paired, compiled.functions).map((
+    const mutableRecords = compiled.mutableRecords ?? {};
+    const units: IntegerUnit[] = exportsMatch(
+      paired,
+      compiled.functions,
+      compiled.records,
+      mutableRecords,
+    ).map((
       { spec, fn },
     ) => ({
       path,
@@ -283,6 +338,7 @@ export async function loadIntegerGraph(
       spec,
       fn,
       records: compiled.records,
+      mutableRecords,
       constraints,
       locals,
       dependencies: linked.imports,

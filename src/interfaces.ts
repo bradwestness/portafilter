@@ -1,5 +1,5 @@
 import { validateIntegerInterface } from "./integer/proof.ts";
-import { enforceOverflowCeiling } from "./limits.ts";
+import { enforceBudgetCeiling, enforceOverflowCeiling } from "./limits.ts";
 import { signatureKey } from "./domain.ts";
 import {
   type Condition,
@@ -169,7 +169,11 @@ export function interfaceOverlay(
     if (
       !implementation ||
       signatureKey(implementation.signature) !==
-        signatureKey(required.signature)
+        signatureKey(required.signature) ||
+      implementation.signature.parameters.some((param, index) =>
+        Boolean(param.mutable) !==
+          Boolean(required.signature.parameters[index]?.mutable)
+      )
     ) {
       throw new VerificationError(
         "export",
@@ -189,6 +193,11 @@ export function interfaceOverlay(
     enforceOverflowCeiling(
       implementation.overflow,
       required.overflow,
+      "dependencies",
+    );
+    enforceBudgetCeiling(
+      implementation.budget,
+      required.budget,
       "dependencies",
     );
     if (required.integers && implementation.integers) {

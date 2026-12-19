@@ -1,13 +1,16 @@
 import { tableCells } from "./table.ts";
+import { arrayElement } from "./integer/arrays.ts";
 import { integerBody, invariantDeclarations } from "./integer/parse.ts";
 import { parseIntegerSequence } from "./integer/sequence.ts";
 import { integerWidth, optionType } from "./integer/expression.ts";
-import { overflowMode } from "./limits.ts";
+import { parseLimits } from "./limits.ts";
 import { parseFuzz } from "./fuzz.ts";
 import { effectivePermissions } from "./permissions.ts";
 import { parseTopology } from "./topology.ts";
 import { parseCase, parseCaseCell } from "./cases.ts";
+import { parseSignature } from "./spec-signature.ts";
 import type {
+  BudgetLimit,
   Capability,
   ConcreteCase,
   Contract,
@@ -31,47 +34,9 @@ import { parseSequence } from "./sequence.ts";
 import { type Constants, parseCondition, parseInput } from "./spec-syntax.ts";
 
 const TICK = String.fromCharCode(96);
-const NAME = /^[A-Za-z_$][\w$]*$/;
-const SIGNATURE =
-  /^([A-Za-z_$][\w$]*)\((.*)\) -> ([A-Za-z_$][\w$]*(?:<[A-Za-z_$][\w$]*>)?)$/;
 
 function error(line: SourceLine, message: string): never {
   throw new VerificationError("parse", message, line.line);
-}
-
-function parseSignature(line: SourceLine): Signature {
-  const [prefix, signature, suffix, ...extra] = line.text.split(TICK);
-  const matched = SIGNATURE.exec(signature ?? "");
-  if (prefix !== "### " || suffix !== "" || extra.length || !matched) {
-    return error(
-      line,
-      "Expected a function signature with an explicit return type.",
-    );
-  }
-  const [, name = "", raw = "", returns = ""] = matched;
-  const parameters = raw.trim()
-    ? raw.split(",").map((part) => {
-      const [name, type, ...extra] = part.split(":").map((value) =>
-        value.trim()
-      );
-      if (
-        !name || !type || extra.length || !NAME.test(name) ||
-        !NAME.test(type) ||
-        ["result", "true", "false", "not", "and", "or"].includes(name)
-      ) {
-        return error(line, "Expected a named, explicitly typed parameter.");
-      }
-      return { name, type: hostType(type) };
-    })
-    : [];
-  if (
-    parameters.length > 6 ||
-    new Set(parameters.map((parameter) => parameter.name)).size !==
-      parameters.length
-  ) {
-    return error(line, "Expected at most six uniquely named parameters.");
-  }
-  return { name, parameters, returns: hostType(returns) };
 }
 
 function parseExamples(
@@ -187,14 +152,6 @@ function parseClauses(
   return { given, contracts };
 }
 
-function hostType(type: string): string {
-  if (type === "int") return "i64";
-  if (type === "bool") return "boolean";
-  if (type === "unit") return "void";
-  if (type === "f64") return "number";
-  return type;
-}
-
 function functionBodies(lines: SourceLine[]): SourceLine[][] {
   const first = lines[0];
   if (first && !first.text.startsWith("### ")) {
@@ -249,6 +206,7 @@ export function parseSpec(
   ceiling?: readonly Capability[],
   overflowCeiling?: OverflowMode,
   forcePortable = false,
+  budgetCeiling?: BudgetLimit,
 ): SpecDocument {
   const core = parseCore(markdown);
   const { blocks } = core;
@@ -274,9 +232,9 @@ export function parseSpec(
     part("Permissions")?.content ?? [],
     ceiling,
   );
-  const overflow = overflowMode(
-    part("Limits")?.content[0]?.text,
-    overflowCeiling,
+  const { overflow, budget } = parseLimits(
+    part("Limits")?.content ?? [],
+    { overflow: overflowCeiling, budget: budgetCeiling },
   );
   const declarations = functionBodies(body.content).map(
     ([header, ...lines]) => {
@@ -296,8 +254,11 @@ export function parseSpec(
   );
   const numeric = forcePortable || !!part("Invariants") ||
     declarations.some(({ signature }) =>
+      signature.parameters.some(({ mutable }) => mutable) ||
       [signature.returns, ...signature.parameters.map(({ type }) => type)].some(
-        (type) => type === "bytes" || integerWidth(type) || optionType(type),
+        (type) =>
+          type === "bytes" || !!integerWidth(type) || !!optionType(type) ||
+          !!arrayElement(type),
       )
     );
   const constantLines = part("Constants")?.content ?? [];
@@ -310,6 +271,7 @@ export function parseSpec(
       signature,
       permissions,
       overflow,
+      budget,
       topology: topology && parseTopology(topology.content, topology.heading),
       expectFailure: expected &&
         parseFailureExpectation(expected.content, expected.heading),
