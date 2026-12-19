@@ -29,7 +29,7 @@
       "@context": "https://schema.org",
       "@type": "SoftwareSourceCode",
       "name": "Portafilter",
-      "version": "0.2.0",
+      "version": "0.3.0",
       "url": "https://portafilter.westness.cc/",
       "codeRepository": "https://github.com/bradwestness/portafilter",
       "programmingLanguage": ["TypeScript", "JavaScript"],
@@ -49,7 +49,7 @@
       <a class="wordmark" href="./" aria-label="Portafilter home">
         <img width="36" height="36" src="./assets/mark.svg" alt="">
         <span>Portafilter</span>
-        <span class="edition-tag">v0.2.0</span>
+        <span class="edition-tag">v0.3.0</span>
       </a>
       <nav aria-label="Main">
         <a href="#example">Spec vs. Code</a>
@@ -81,7 +81,7 @@
           <div class="install-bar">
             <span class="install-prompt" aria-hidden="true">$</span>
             <code
-              id="install-cmd">deno run -A jsr:@bradwestness/portafilter@0.2.0/cli verify</code>
+              id="install-cmd">deno run -A jsr:@bradwestness/portafilter@0.3.0/cli verify</code>
             <button id="copy-install" class="copy-btn" type="button"
               aria-label="Copy JSR verify command"
               title="Copy JSR verify command">
@@ -130,7 +130,7 @@
         <div class="spec-cell">
           <dt>Latest Release</dt>
           <dd>
-            <a href="https://github.com/bradwestness/portafilter/releases/tag/v0.2.0"><code>v0.2.0</code></a>
+            <a href="https://github.com/bradwestness/portafilter/releases/tag/v0.3.0"><code>v0.3.0</code></a>
             · <a href="https://jsr.io/@bradwestness/portafilter">JSR</a>
           </dd>
         </div>
@@ -276,9 +276,9 @@
                 <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10" />
                 <path d="m9 12 2 2 4-4" />
               </svg>
-              <span>Portable <code>BigInt</code> &amp; <code>Uint8Array</code> proofs</span>
+              <span>Portable <code>BigInt</code>, arrays &amp; <code>Uint8Array</code> proofs</span>
             </dt>
-            <dd>Prove <code>i32</code> and <code>i64</code> contracts over <code>bigint</code> in <code>unbounded</code>, <code>checked</code>, or <code>bv</code> (<code>BigInt.asIntN</code>) modes with exact decimal witnesses, plus <code>Uint8Array</code> (<code>bytes</code>) proofs with <code>len</code>, <code>is_empty</code>, <code>load_u8</code>, and bounded <code>forall</code>.</dd>
+            <dd>Prove <code>i32</code>, <code>i64</code>, and mixed-width <code>bigint</code> contracts in <code>unbounded</code>, <code>checked</code>, or <code>bv</code> (<code>BigInt.asIntN</code>) modes with exact decimal witnesses, plus <code>Uint8Array</code> (<code>bytes</code>) and bounded integer arrays (<code>Array&lt;i32&gt;</code>, <code>Array&lt;i64&gt;</code>) with <code>len</code>, <code>is_empty</code>, <code>load</code>/<code>load_u8</code>, bounded <code>forall</code>, and <code>buf(...)</code> fuzzing.</dd>
             <dd class="menu-method" aria-hidden="true">Z3</dd>
           </div>
           <div class="menu-entry">
@@ -292,9 +292,9 @@
                 <path d="m22 17.65-9.17 4.16a2 2 0 0 1-1.66 0L2 17.65" />
                 <path d="m22 12.65-9.17 4.16a2 2 0 0 1-1.66 0L2 12.65" />
               </svg>
-              <span>Immutable <code>readonly</code> records &amp; <code>Option&lt;Record&gt;</code></span>
+              <span>Immutable &amp; mutable records, <code>Option&lt;Record&gt;</code> &amp; budgets</span>
             </dt>
-            <dd>Declare <code>## Invariants</code> over plain <code>readonly</code> records of integer and boolean fields. Input invariants are assumed, return invariants are proved, and <code>Option&lt;Record&gt;</code> maps to <code>Record | null</code> with guarded <code>unwrap(result)</code>.</dd>
+            <dd>Declare <code>## Invariants</code> over immutable <code>readonly</code> records and mutable <code>mut T</code> record parameters with alias rejection and <code>old(...)</code> pre-state frame conditions, <code>Option&lt;Record&gt;</code> (<code>Record | null</code>), and optional deterministic <code>Steps</code>/<code>Operations</code> ceilings at stage <code>budget</code>.</dd>
             <dd class="menu-method" aria-hidden="true">Invariants</dd>
           </div>
           <div class="menu-entry">
@@ -367,7 +367,7 @@
           </div>
         </div>
         <pre><code><span class="tok-cm"># Run directly from JSR without cloning</span>
-deno run -A jsr:@bradwestness/portafilter@0.2.0/cli verify ./src
+deno run -A jsr:@bradwestness/portafilter@0.3.0/cli verify ./src
 
 <span class="tok-cm"># Or install the global CLI from JSR</span>
 deno install --global --name portafilter \
@@ -382,7 +382,7 @@ deno add jsr:@bradwestness/portafilter</code></pre>
 
     <footer class="footer wrap">
       <p>
-        Portafilter <code>v0.2.0</code> · Frozen <a href="https://github.com/bradwestness/verifiedmark/blob/main/profiles/typescript.md"><code>verifiedmark-ts/0.1</code></a> on VerifiedMark Core 0.2.
+        Portafilter <code>v0.3.0</code> · Frozen <a href="https://github.com/bradwestness/verifiedmark/blob/main/profiles/typescript.md"><code>verifiedmark-ts/0.1</code></a> on VerifiedMark Core 0.2.
       </p>
       <div>
         <a href="https://jsr.io/@bradwestness/portafilter">JSR</a>
