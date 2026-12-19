@@ -143,7 +143,7 @@ h1 em {
 }
 .lede code,
 .section-heading code,
-.guide code,
+.guide p code,
 .menu-entry code {
   font-size: 0.85em;
   color: var(--ink);
@@ -431,6 +431,10 @@ h2 {
   padding: 1.1rem;
   color: var(--light);
   background: var(--dark);
+}
+.guide pre code {
+  color: var(--light);
+  font-size: inherit;
 }
 
 .ecosystem-head h2 {
