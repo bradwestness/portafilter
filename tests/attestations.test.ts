@@ -8,32 +8,71 @@ function equal(actual: unknown, expected: unknown): void {
   }
 }
 
+async function sha256(data: Uint8Array<ArrayBuffer> | string): Promise<string> {
+  const bytes = typeof data === "string"
+    ? new TextEncoder().encode(data)
+    : data;
+  const hex = new Uint8Array(await crypto.subtle.digest("SHA-256", bytes))
+    .toHex();
+  return `sha256:${hex}`;
+}
+
+interface ReceiptOpts {
+  profile?: string;
+  overflow?: "unbounded" | "checked" | "bv";
+  capabilities?: string[];
+  checkedInputs?: Record<string, string>;
+  artifact?: { path: string; digest: string; abi: string };
+  eligible?: boolean;
+  core?: string;
+}
+
 async function receipt(
   relative: string,
   spec: string,
-  profile = "verifiedmark-rust/0.2",
+  opts: ReceiptOpts = {},
 ) {
-  const bytes = new TextEncoder().encode(spec);
-  const sha = new Uint8Array(await crypto.subtle.digest("SHA-256", bytes))
-    .toHex();
+  const specDigest = await sha256(spec);
+  const profile = opts.profile ?? "verifiedmark-rust/0.3";
   return {
-    schema_version: "verifiedmark-report/0.2",
+    schema_version: "verifiedmark-report/0.3",
     profile,
-    tool: { name: "trusted-fixture", version: "0.2.0" },
+    tool: { name: "trusted-fixture", version: "0.3.0" },
     stage: "ok",
     passed: true,
     diagnostics: [],
-    digests: { [relative]: `sha256:${sha}` },
+    digests: { [relative]: specDigest },
+    evidence: [
+      {
+        spec: relative,
+        spec_digest: specDigest,
+        core: opts.core ?? "verifiedmark-core/0.3",
+        profile,
+        effective_policy: {
+          permissions: {
+            mode: "only",
+            capabilities: opts.capabilities ?? ["pure"],
+          },
+          overflow: opts.overflow ?? "unbounded",
+        },
+        checked_inputs: opts.checkedInputs ?? {},
+        ...(opts.artifact ? { artifact: opts.artifact } : {}),
+        eligible: opts.eligible ?? true,
+      },
+    ],
   };
 }
 
-Deno.test("a trusted foreign dependency is pinned to its spec, profile, and capability ceiling", async () => {
+Deno.test("a trusted foreign dependency validates v0.3 evidence, sidecars, checked_inputs, and policy", async () => {
   const root = await Deno.makeTempDir({ prefix: "portafilter-attestation-" });
   try {
     await Deno.writeTextFile(`${root}/deno.json`, "{}");
     const path = `${root}/local.ts.v.md`;
     const relative = "pricing.rs.v.md";
     const foreign = `${root}/${relative}`;
+    const srcRel = "pricing.rs";
+    const srcBody = "pub fn price(amount: i64) -> i64 { amount }\n";
+    await Deno.writeTextFile(`${root}/${srcRel}`, srcBody);
     const spec = [
       "# pricing",
       "## Permissions",
@@ -63,20 +102,61 @@ Deno.test("a trusted foreign dependency is pinned to its spec, profile, and capa
       `${root}/local.ts`,
       "export const ready = (): boolean => true;",
     );
-    const report = await receipt(relative, spec);
+    const checkedInputs = { [srcRel]: await sha256(srcBody) };
+    const report = await receipt(relative, spec, { checkedInputs });
     const options = { foreignAttestations: [{ spec: foreign, report }] };
     equal((await verify([path])).stage, "dependencies");
-    equal((await verify([path], options)).passed, true);
 
+    const ok = await verify([path], options);
+    equal(ok.passed, true);
+    equal(ok.schema_version, "verifiedmark-report/0.3");
+    equal(ok.profile, "verifiedmark-ts/0.2");
+    equal(ok.evidence?.length, 1);
+    equal(ok.evidence?.[0]?.core, "verifiedmark-core/0.3");
+    equal(ok.evidence?.[0]?.profile, "verifiedmark-ts/0.2");
+    equal(ok.evidence?.[0]?.eligible, true);
+    equal(
+      ok.evidence?.[0]?.checked_inputs["local.ts"],
+      await sha256("export const ready = (): boolean => true;"),
+    );
+
+    // Sibling <spec>.verified.json sidecar works without --attestations
+    const sidecar = `${foreign}.verified.json`;
+    await Deno.writeTextFile(sidecar, JSON.stringify(report));
+    equal((await verify([path])).passed, true);
+    await Deno.remove(sidecar);
+
+    // Ineligible evidence fails closed at dependencies
+    const ineligible = await receipt(relative, spec, {
+      checkedInputs,
+      eligible: false,
+    });
+    equal(
+      (await verify([path], {
+        foreignAttestations: [{ spec: foreign, report: ineligible }],
+      })).stage,
+      "dependencies",
+    );
+
+    // Tampered checked_inputs source fails closed at dependencies
+    await Deno.writeTextFile(`${root}/${srcRel}`, srcBody + "// edited\n");
+    equal((await verify([path], options)).stage, "dependencies");
+    await Deno.writeTextFile(`${root}/${srcRel}`, srcBody);
+
+    // Stale spec fails closed at dependencies
     await Deno.writeTextFile(foreign, spec + "\n");
     equal((await verify([path], options)).stage, "dependencies");
 
+    // Widened permissions fail closed at dependencies
     const widened = spec.replace("pure", "http");
     await Deno.writeTextFile(foreign, widened);
     const widenedOptions = {
       foreignAttestations: [{
         spec: foreign,
-        report: await receipt(relative, widened),
+        report: await receipt(relative, widened, {
+          checkedInputs,
+          capabilities: ["http"],
+        }),
       }],
     };
     equal(
@@ -87,7 +167,10 @@ Deno.test("a trusted foreign dependency is pinned to its spec, profile, and capa
     await Deno.writeTextFile(foreign, spec);
     const wrongProfile: ForeignAttestation = {
       spec: foreign,
-      report: { ...report, profile: "verifiedmark-dotnet/0.2" },
+      report: await receipt(relative, spec, {
+        profile: "verifiedmark-dotnet/0.3",
+        checkedInputs,
+      }),
     };
     equal(
       (await verify([path], { foreignAttestations: [wrongProfile] })).stage,
@@ -98,11 +181,14 @@ Deno.test("a trusted foreign dependency is pinned to its spec, profile, and capa
   }
 });
 
-Deno.test("a linked WebAssembly import checks the exact artifact and proves the foreign Given", async () => {
+Deno.test("a linked WebAssembly import checks v0.3 evidence.artifact, ABI, policy, and foreign Given", async () => {
   const root = await Deno.makeTempDir({ prefix: "portafilter-wasm-abi-" });
   try {
     await Deno.writeTextFile(`${root}/deno.json`, "{}");
     const relative = "native.wasm.v.md";
+    const srcRel = "native.trn";
+    const srcText = "(module native)\n";
+    await Deno.writeTextFile(`${root}/${srcRel}`, srcText);
     const spec = [
       "# native",
       "## Permissions",
@@ -160,18 +246,26 @@ Deno.test("a linked WebAssembly import checks the exact artifact and proves the 
     ]);
     const artifact = `${root}/native.wasm`;
     await Deno.writeFile(artifact, binary);
-    const digest = new Uint8Array(await crypto.subtle.digest("SHA-256", binary))
-      .toHex();
-    const report = {
-      ...await receipt(relative, spec, "verifiedmark-wasm/0.2"),
-      extensions: { artifact_digests: { "native.wasm": `sha256:${digest}` } },
-    };
+    const artifactDigest = await sha256(binary);
+    const checkedInputs = { [srcRel]: await sha256(srcText) };
+    const report = await receipt(relative, spec, {
+      profile: "verifiedmark-wasm/0.3",
+      overflow: "checked",
+      checkedInputs,
+      artifact: {
+        path: "native.wasm",
+        digest: artifactDigest,
+        abi: "wasm-core-v1",
+      },
+    });
     const options = {
       foreignAttestations: [{ spec: `${root}/${relative}`, report }],
     };
     const local = `${root}/local.ts.v.md`;
     const markdown = [
       "# local",
+      "## Limits",
+      "- Overflow: checked",
       "## Imports",
       "- `native.wasm.v.md`",
       "## Behavior",
@@ -194,31 +288,62 @@ Deno.test("a linked WebAssembly import checks the exact artifact and proves the 
     if (!valid.passed) throw new Error(JSON.stringify(valid));
     equal(valid.summary.examples_checked, 1);
 
-    const unpinned = spec.replace("## Limits\n- Overflow: checked\n", "");
-    await Deno.writeTextFile(`${root}/${relative}`, unpinned);
-    const missingMode = await verify([local], {
-      foreignAttestations: [{
-        spec: `${root}/${relative}`,
-        report: {
-          ...await receipt(relative, unpinned, "verifiedmark-wasm/0.2"),
-          extensions: report.extensions,
-        },
-      }],
+    // Incompatible effective_policy.overflow fails at dependencies
+    const badOverflow = await receipt(relative, spec, {
+      profile: "verifiedmark-wasm/0.3",
+      overflow: "unbounded",
+      checkedInputs,
+      artifact: {
+        path: "native.wasm",
+        digest: artifactDigest,
+        abi: "wasm-core-v1",
+      },
     });
     equal(
-      missingMode.diagnostics[0]?.message,
-      "A linked WebAssembly spec requires an explicit Overflow mode.",
+      (await verify([local], {
+        foreignAttestations: [{
+          spec: `${root}/${relative}`,
+          report: badOverflow,
+        }],
+      })).stage,
+      "dependencies",
     );
-    await Deno.writeTextFile(`${root}/${relative}`, spec);
 
-    const splitReceipt = await verify([local], {
-      foreignAttestations: [{
-        spec: `${root}/${relative}`,
-        report: { ...report, reports: [{ ...report, digests: {} }] },
-      }],
+    // Unsupported ABI fails at dependencies
+    const badAbi = await receipt(relative, spec, {
+      profile: "verifiedmark-wasm/0.3",
+      overflow: "checked",
+      checkedInputs,
+      artifact: {
+        path: "native.wasm",
+        digest: artifactDigest,
+        abi: "unknown-abi",
+      },
     });
-    equal(splitReceipt.stage, "dependencies");
+    equal(
+      (await verify([local], {
+        foreignAttestations: [{ spec: `${root}/${relative}`, report: badAbi }],
+      })).stage,
+      "dependencies",
+    );
 
+    // Proof-only evidence (missing artifact) cannot authorize executable .wasm linking
+    const proofOnly = await receipt(relative, spec, {
+      profile: "verifiedmark-wasm/0.3",
+      overflow: "checked",
+      checkedInputs,
+    });
+    equal(
+      (await verify([local], {
+        foreignAttestations: [{
+          spec: `${root}/${relative}`,
+          report: proofOnly,
+        }],
+      })).stage,
+      "dependencies",
+    );
+
+    // Unguarded call fails at proof with i64 boundary witness
     await Deno.writeTextFile(
       local,
       markdown.replace("- Given `value < 9223372036854775807`\n", ""),
@@ -230,6 +355,8 @@ Deno.test("a linked WebAssembly import checks the exact artifact and proves the 
       "9223372036854775807",
     );
 
+    // Substituted artifact bytes report "artifact digest" even if producer source also changed
+    await Deno.writeTextFile(`${root}/${srcRel}`, "(module native_swapped)\n");
     binary[binary.length - 3] = 2;
     await Deno.writeFile(artifact, binary);
     const mismatch = await verify([local], options);

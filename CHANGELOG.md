@@ -2,6 +2,33 @@
 
 ## [Unreleased]
 
+- Dogfood VerifiedMark Core `0.3` (`verifiedmark-core/0.3`), Report `0.3`
+  (`verifiedmark-report/0.3`), and `verifiedmark-ts/0.2` across both
+  TypeScript (`*.ts.v.md`) and checked JavaScript (`*.js.v.md`):
+  - Emit per-subject `evidence[]` (`spec`, `spec_digest`, `core`, `profile`,
+    `effective_policy`, `checked_inputs`, `eligible`) alongside `digests`, and
+    validate `verifiedmark-report/0.3` `evidence[]` (via `--attestations` or
+    sibling `<spec>.verified.json` sidecars) including `eligible`, `core`,
+    `profile`, `spec_digest`, `checked_inputs`, `effective_policy`, and
+    executable `.wasm` `artifact.digest` / `artifact.abi` matching.
+  - Reject 1-run `#### Fuzz` blocks with distinct constant-substituted
+    endpoints at `parse` (`#43`).
+  - Support scoped HTTP request counts in `#### Scenario:` (`was called <N>
+    times` and `was called <N> times in last call`, counting timeouts and
+    preserving `last call` across `advance_clock`) (`#67`).
+  - Support modeled invocation failure assertions (`Then fails with "<fault>"`
+    and `'...'`) settling modeled JS/TS errors while never letting
+    infrastructure, unresolved-effect, or `Given` failures satisfy `fails with`
+    (`#68`).
+  - Support immutable `let <ident> = <expr>` bindings in `#### Simulate`
+    (evaluated once per seed in lexical order without re-invoking, rejecting
+    `let result`, duplicates, and `- Given` after `let`) (`#70`).
+  - Support explicit `participant` and `actor` multi-receiver bindings in
+    Mermaid sequence diagrams, rejecting duplicate aliases at `parse` and
+    missing or ambiguous bound targets at `dependencies` (`#45`).
+  - Pin CI conformance checks to upstream VerifiedMark commit `f123861b` and
+    add `--probe-03` for both `typescript` and `javascript`.
+
 ## [0.3.0] - 2026-12-18
 
 - Support mutable record parameters (`mut T` in specs, non-`readonly` fields in

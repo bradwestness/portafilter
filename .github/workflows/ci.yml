@@ -84,22 +84,15 @@ jobs:
         run: deno task ci
       - if: steps.changes.outputs.run_full == 'true'
         run: deno publish --dry-run
-      - name: Check out the frozen VerifiedMark reference
-        if: steps.changes.outputs.run_full == 'true'
-        uses: actions/checkout@v7
-        with:
-          repository: bradwestness/verifiedmark
-          path: .verifiedmark-reference
-          ref: v0.2.0
-      - name: Check out the upstream TypeScript profile fixtures
+      - name: Check out the upstream VerifiedMark Core 0.3 reference and TypeScript profile fixtures
         if: steps.changes.outputs.run_full == 'true'
         uses: actions/checkout@v7
         with:
           repository: bradwestness/verifiedmark
           path: .verifiedmark-profile
-          ref: a025b2b819ebeb2fa2d747ce01bcbe3bc9378dea # VerifiedMark v0.2.4
+          ref: f123861bc2d4a1dc87532f2a4efddd94caabbf10 # VerifiedMark Core 0.3 draft
       - if: steps.changes.outputs.run_full == 'true'
-        run: deno task conformance:reports .verifiedmark-reference .verifiedmark-profile
+        run: deno task conformance:reports .verifiedmark-profile .verifiedmark-profile
       - name: Check the shared TypeScript and checked JavaScript boundary
         if: steps.changes.outputs.run_full == 'true'
         run: |
@@ -107,5 +100,7 @@ jobs:
             python3 .verifiedmark-profile/scripts/check-shared-execution.py "$profile" \
               deno run --allow-read --allow-write --allow-run=deno,z3 "$PWD/cli.ts" verify --json
             python3 .verifiedmark-profile/scripts/check-shared-execution.py --wide "$profile" \
+              deno run --allow-read --allow-write --allow-run=deno,z3 "$PWD/cli.ts" verify --json
+            python3 .verifiedmark-profile/scripts/check-shared-execution.py --probe-03 "$profile" \
               deno run --allow-read --allow-write --allow-run=deno,z3 "$PWD/cli.ts" verify --json
           done

@@ -1,6 +1,6 @@
 import { checkScalarBudget } from "./budget.ts";
 import { type ForeignAttestation, indexAttestations } from "./attestations.ts";
-import { sha256Digest } from "./blake3.ts";
+import { collectDigestsAndEvidence } from "./evidence.ts";
 import { isEffectDocument } from "./effect-sequence.ts";
 import { verifyIntegers } from "./integer/verify.ts";
 import { checkFuzz, fuzzInputs } from "./fuzz.ts";
@@ -25,6 +25,7 @@ import {
   type SpecDocument,
   type Value,
   VerificationError,
+  type VerificationEvidence,
 } from "./model.ts";
 import { prove } from "./proof.ts";
 import { runEffects } from "./scenarios.ts";
@@ -33,11 +34,11 @@ import { readSpec } from "./workspace-spec.ts";
 import { parseFailureExpectation } from "./spec.ts";
 import { assertInterface } from "./interfaces.ts";
 import { checkSequences } from "./sequence.ts";
-import { collectSpecs, modulePaths, workspaceRoot } from "./workspace.ts";
+import { collectSpecs, modulePaths } from "./workspace.ts";
 
 export interface VerificationReport {
-  schema_version: "verifiedmark-report/0.2";
-  profile: "verifiedmark-ts/0.1";
+  schema_version: "verifiedmark-report/0.3";
+  profile: "verifiedmark-ts/0.2";
   tool: { name: "portafilter"; version: string };
   passed: boolean;
   stage: Diagnostic["stage"] | "ok";
@@ -51,8 +52,9 @@ export interface VerificationReport {
   };
   diagnostics: Diagnostic[];
   digests?: Record<string, string>;
+  evidence?: VerificationEvidence[];
   extensions: {
-    core_baseline: "verifiedmark-core/0.2";
+    core_baseline: "verifiedmark-core/0.3";
     core_conformance: "partial";
     scenarios_checked?: number;
     sequences_checked?: number;
@@ -354,29 +356,6 @@ async function verifyEffects(
   else for (const id of result.identities) checked.add(id);
 }
 
-async function collectDigests(
-  identities: ReadonlySet<string>,
-): Promise<Record<string, string> | undefined> {
-  if (!identities.size) return undefined;
-  const entries: [string, string][] = [];
-  for (const identity of [...identities].sort()) {
-    try {
-      const parent = modulePaths(identity).parent || ".";
-      const root = await workspaceRoot(parent);
-      const relative = identity.startsWith(root)
-        ? identity.slice(root.endsWith("/") ? root.length : root.length + 1)
-        : modulePaths(identity).basename + ".v.md";
-      const bytes = await Deno.readFile(identity);
-      entries.push([relative, await sha256Digest(bytes)]);
-    } catch {
-      // Skip non-file or removed paths.
-    }
-  }
-  if (!entries.length) return undefined;
-  entries.sort(([a], [b]) => a.localeCompare(b));
-  return Object.fromEntries(entries);
-}
-
 function matchExpected(
   report: VerificationReport,
   start: number,
@@ -429,15 +408,15 @@ export async function verify(
   options: VerificationOptions = {},
 ): Promise<VerificationReport> {
   const report: VerificationReport = {
-    schema_version: "verifiedmark-report/0.2",
-    profile: "verifiedmark-ts/0.1",
+    schema_version: "verifiedmark-report/0.3",
+    profile: "verifiedmark-ts/0.2",
     tool: { name: "portafilter", version },
     passed: true,
     stage: "ok",
     summary: { specs_checked: 0, proofs_proved: 0, examples_checked: 0 },
     diagnostics: [],
     extensions: {
-      core_baseline: "verifiedmark-core/0.2",
+      core_baseline: "verifiedmark-core/0.3",
       core_conformance: "partial",
     },
   };
@@ -461,8 +440,9 @@ export async function verify(
   for (const path of [...specs].sort()) {
     await verifySpec(path, report, checked, reports);
   }
-  const digests = await collectDigests(checked);
+  const { digests, evidence } = await collectDigestsAndEvidence(checked);
   if (digests) report.digests = digests;
+  if (evidence) report.evidence = evidence;
   report.stage = report.diagnostics.at(0)?.stage ?? "ok";
   report.passed = report.diagnostics.length === 0;
   return report;

@@ -15,6 +15,7 @@ import {
   resolveImplementedInterfaces,
 } from "../interfaces.ts";
 import { type Spec, type SpecDocument, VerificationError } from "../model.ts";
+import { checkSequenceBindings } from "../sequence-parse.ts";
 import { checkTopology, type TopologyUnit } from "../topology.ts";
 import {
   modulePaths,
@@ -307,6 +308,11 @@ export async function loadIntegerGraph(
         firstSpec.topology,
       );
     }
+    checkSequenceBindings(paired.integerSequences ?? [], {
+      path,
+      document: paired,
+      dependencies: linked.imports,
+    });
     const bound = await checkBindings(
       path,
       paired,

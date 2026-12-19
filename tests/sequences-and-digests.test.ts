@@ -349,29 +349,54 @@ Deno.test("reports emit sha256 digests and attestations accept blake3, Python, a
         {
           spec: pySpec,
           report: {
-            schema_version: "verifiedmark-report/0.2",
-            profile: "verifiedmark-python/0.1",
+            schema_version: "verifiedmark-report/0.3",
+            profile: "verifiedmark-python/0.2",
             passed: true,
             stage: "ok",
             diagnostics: [],
             digests: { "pricing.py.v.md": "blake3:" + blake3Hex(pyBytes) },
+            evidence: [{
+              spec: "pricing.py.v.md",
+              spec_digest: "blake3:" + blake3Hex(pyBytes),
+              core: "verifiedmark-core/0.3",
+              profile: "verifiedmark-python/0.2",
+              effective_policy: {
+                permissions: { mode: "only", capabilities: ["pure"] },
+                overflow: "unbounded",
+              },
+              checked_inputs: {},
+              eligible: true,
+            }],
           },
         },
         {
           spec: goSpec,
           report: {
-            schema_version: "verifiedmark-report/0.2",
-            profile: "verifiedmark-go/0.1",
+            schema_version: "verifiedmark-report/0.3",
+            profile: "verifiedmark-go/0.2",
             passed: true,
             stage: "ok",
             diagnostics: [],
             digests: { "quota.go.v.md": "blake3:" + blake3Hex(goBytes) },
+            evidence: [{
+              spec: "quota.go.v.md",
+              spec_digest: "blake3:" + blake3Hex(goBytes),
+              core: "verifiedmark-core/0.3",
+              profile: "verifiedmark-go/0.2",
+              effective_policy: {
+                permissions: { mode: "only", capabilities: ["pure"] },
+                overflow: "unbounded",
+              },
+              checked_inputs: {},
+              eligible: true,
+            }],
           },
         },
       ],
     });
     equal(report.passed, true);
     equal(report.digests?.["app.ts.v.md"], await sha256Digest(appBytes));
+    equal(report.evidence?.[0]?.spec_digest, await sha256Digest(appBytes));
 
     // Tampered foreign spec fails BLAKE3 check at dependencies
     await Deno.writeTextFile(
@@ -383,23 +408,47 @@ Deno.test("reports emit sha256 digests and attestations accept blake3, Python, a
         {
           spec: pySpec,
           report: {
-            schema_version: "verifiedmark-report/0.2",
-            profile: "verifiedmark-python/0.1",
+            schema_version: "verifiedmark-report/0.3",
+            profile: "verifiedmark-python/0.2",
             passed: true,
             stage: "ok",
             diagnostics: [],
             digests: { "pricing.py.v.md": "blake3:" + blake3Hex(pyBytes) },
+            evidence: [{
+              spec: "pricing.py.v.md",
+              spec_digest: "blake3:" + blake3Hex(pyBytes),
+              core: "verifiedmark-core/0.3",
+              profile: "verifiedmark-python/0.2",
+              effective_policy: {
+                permissions: { mode: "only", capabilities: ["pure"] },
+                overflow: "unbounded",
+              },
+              checked_inputs: {},
+              eligible: true,
+            }],
           },
         },
         {
           spec: goSpec,
           report: {
-            schema_version: "verifiedmark-report/0.2",
-            profile: "verifiedmark-go/0.1",
+            schema_version: "verifiedmark-report/0.3",
+            profile: "verifiedmark-go/0.2",
             passed: true,
             stage: "ok",
             diagnostics: [],
             digests: { "quota.go.v.md": "blake3:" + blake3Hex(goBytes) },
+            evidence: [{
+              spec: "quota.go.v.md",
+              spec_digest: "blake3:" + blake3Hex(goBytes),
+              core: "verifiedmark-core/0.3",
+              profile: "verifiedmark-go/0.2",
+              effective_policy: {
+                permissions: { mode: "only", capabilities: ["pure"] },
+                overflow: "unbounded",
+              },
+              checked_inputs: {},
+              eligible: true,
+            }],
           },
         },
       ],

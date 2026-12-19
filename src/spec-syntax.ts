@@ -100,9 +100,15 @@ function reference(
   tokens: Tokens,
   parameters: readonly Parameter[],
   allowResult: boolean,
+  allowInputField = false,
 ): Reference {
   const name = tokens.next();
   if (parameters.some((parameter) => parameter.name === name)) {
+    if (allowInputField && tokens.take(".")) {
+      const field = tokens.next();
+      if (!NAME.test(field)) tokens.fail("Expected a record field name.");
+      return { kind: "input", name: `${name}.${field}` };
+    }
     return { kind: "input", name };
   }
   if (name !== "result" || !allowResult) {
@@ -133,12 +139,13 @@ function comparison(
   tokens: Tokens,
   parameters: readonly Parameter[],
   allowResult: boolean,
+  allowBindings = false,
 ): Condition {
-  const target = reference(tokens, parameters, allowResult);
+  const target = reference(tokens, parameters, allowResult, allowBindings);
   const operator = tokens.next();
   const operation = comparisonOperator(operator, tokens);
   if ((operation === "eq" || operation === "ne") && tokens.take("(")) {
-    const right = implication(tokens, parameters, allowResult);
+    const right = implication(tokens, parameters, allowResult, allowBindings);
     tokens.expect(")");
     const equalsTrue: Condition = {
       kind: "compare",
@@ -153,6 +160,19 @@ function comparison(
       right: and(equalsFalse, not(right)),
     };
     return operation === "eq" ? equality : not(equality);
+  }
+  const next = tokens.peek();
+  if (
+    allowBindings && next !== undefined &&
+    (parameters.some((p) => p.name === next) ||
+      (allowResult && next === "result"))
+  ) {
+    return {
+      kind: "compareRef",
+      left: target,
+      operator: operation,
+      right: reference(tokens, parameters, allowResult, allowBindings),
+    };
   }
   return {
     kind: "compare",
@@ -186,13 +206,16 @@ function atom(
   tokens: Tokens,
   parameters: readonly Parameter[],
   allowResult: boolean,
+  allowBindings = false,
 ): Condition {
   if (tokens.take("(")) {
-    const inner = implication(tokens, parameters, allowResult);
+    const inner = implication(tokens, parameters, allowResult, allowBindings);
     tokens.expect(")");
     return inner;
   }
-  if (tokens.take("not")) return not(atom(tokens, parameters, allowResult));
+  if (tokens.take("not")) {
+    return not(atom(tokens, parameters, allowResult, allowBindings));
+  }
   if (tokens.take("true")) return { kind: "constant", value: true };
   if (tokens.take("false")) return { kind: "constant", value: false };
   if (
@@ -200,7 +223,7 @@ function atom(
   ) {
     tokens.next();
     tokens.expect("(");
-    const target = reference(tokens, parameters, allowResult);
+    const target = reference(tokens, parameters, allowResult, allowBindings);
     tokens.expect(")");
     const operator = comparisonOperator(tokens.next(), tokens);
     const units = scalar(tokens);
@@ -222,7 +245,7 @@ function atom(
   if (test && !parameters.some(({ name }) => name === tokens.peek())) {
     tokens.next();
     tokens.expect("(");
-    const target = reference(tokens, parameters, allowResult);
+    const target = reference(tokens, parameters, allowResult, allowBindings);
     const predicate: StringTest =
       test === "starts" || test === "ends" || test === "contains"
         ? { kind: test, text: predicateText(tokens) }
@@ -230,17 +253,18 @@ function atom(
     tokens.expect(")");
     return { kind: "string", reference: target, test: predicate };
   }
-  return comparison(tokens, parameters, allowResult);
+  return comparison(tokens, parameters, allowResult, allowBindings);
 }
 
 function conjunction(
   tokens: Tokens,
   parameters: readonly Parameter[],
   allowResult: boolean,
+  allowBindings = false,
 ): Condition {
-  let result = atom(tokens, parameters, allowResult);
+  let result = atom(tokens, parameters, allowResult, allowBindings);
   while (tokens.take("and")) {
-    result = and(result, atom(tokens, parameters, allowResult));
+    result = and(result, atom(tokens, parameters, allowResult, allowBindings));
   }
   return result;
 }
@@ -249,13 +273,14 @@ function disjunction(
   tokens: Tokens,
   parameters: readonly Parameter[],
   allowResult: boolean,
+  allowBindings = false,
 ): Condition {
-  let result = conjunction(tokens, parameters, allowResult);
+  let result = conjunction(tokens, parameters, allowResult, allowBindings);
   while (tokens.take("or")) {
     result = {
       kind: "or",
       left: result,
-      right: conjunction(tokens, parameters, allowResult),
+      right: conjunction(tokens, parameters, allowResult, allowBindings),
     };
   }
   return result;
@@ -265,13 +290,14 @@ function implication(
   tokens: Tokens,
   parameters: readonly Parameter[],
   allowResult: boolean,
+  allowBindings = false,
 ): Condition {
-  const left = disjunction(tokens, parameters, allowResult);
+  const left = disjunction(tokens, parameters, allowResult, allowBindings);
   return tokens.take("implies")
     ? {
       kind: "or",
       left: not(left),
-      right: implication(tokens, parameters, allowResult),
+      right: implication(tokens, parameters, allowResult, allowBindings),
     }
     : left;
 }
@@ -282,9 +308,10 @@ export function parseCondition(
   allowResult: boolean,
   line: number,
   constants?: Constants,
+  allowBindings = false,
 ): Condition {
   const tokens = new Tokens(text, line, constants);
-  const result = implication(tokens, parameters, allowResult);
+  const result = implication(tokens, parameters, allowResult, allowBindings);
   tokens.finish();
   return result;
 }

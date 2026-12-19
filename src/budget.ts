@@ -78,6 +78,7 @@ function conditionCost(condition: Condition): number {
     case "constant":
       return 0;
     case "compare":
+    case "compareRef":
     case "string":
       return 1;
     case "not":

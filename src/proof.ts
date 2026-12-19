@@ -48,6 +48,7 @@ function literals(condition: Condition): Scalar[] {
   switch (condition.kind) {
     case "constant":
     case "string":
+    case "compareRef":
       return [];
     case "compare":
       return [condition.value];
@@ -62,6 +63,8 @@ function literals(condition: Condition): Scalar[] {
 function ordering(condition: Condition): boolean {
   switch (condition.kind) {
     case "compare":
+      return condition.operator !== "eq" && condition.operator !== "ne";
+    case "compareRef":
       return condition.operator !== "eq" && condition.operator !== "ne";
     case "not":
       return ordering(condition.operand);
@@ -242,6 +245,11 @@ function encode(
       return `(not ${encode(condition.operand, partitions, result)})`;
     case "string":
       return encodeString(condition, partitions, result);
+    case "compareRef":
+      throw new VerificationError(
+        "proof",
+        "Comparing two bindings is unsupported in scalar SMT proofs.",
+      );
     case "compare": {
       const ref = condition.reference;
       if (ref.kind === "input") {
@@ -325,6 +333,8 @@ function definedResult(
       const shortCircuit = condition.kind === "or" ? test : `(not ${test})`;
       return `(and ${left} (or ${shortCircuit} ${right}))`;
     }
+    case "compareRef":
+      return "false";
     default:
       return String(resultOperandExists(condition, result));
   }

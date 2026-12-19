@@ -8,7 +8,10 @@ import {
   VerificationError,
 } from "./model.ts";
 import { parseLimits } from "./limits.ts";
-import { effectivePermissions } from "./permissions.ts";
+import {
+  effectivePermissionPolicy,
+  type PermissionPolicy,
+} from "./permissions.ts";
 import { parseBindings, parseSpec } from "./spec.ts";
 import {
   ancestorDirectories,
@@ -17,16 +20,19 @@ import {
   modulePaths,
 } from "./workspace.ts";
 
-interface Manifest {
+export interface Manifest {
   permissions?: Capability[];
+  permissionPolicy?: PermissionPolicy;
   overflow?: OverflowMode;
   budget?: BudgetLimit;
   bindings: Map<string, string>;
+  manifests: string[];
 }
 
 async function manifests(path: string): Promise<Manifest> {
   const bindings = new Map<string, string>();
-  let permissions: Capability[] | undefined;
+  const manifestPaths: string[] = [];
+  let permissionPolicy: PermissionPolicy | undefined;
   let overflow: OverflowMode | undefined;
   let budget: BudgetLimit | undefined;
   const directories = await ancestorDirectories(
@@ -45,6 +51,7 @@ async function manifests(path: string): Promise<Manifest> {
         manifest,
       );
     }
+    manifestPaths.push(manifest);
     try {
       const { blocks } = parseCore(await readMarkdown(manifest));
       for (const { kind, heading, content } of blocks) {
@@ -56,7 +63,10 @@ async function manifests(path: string): Promise<Manifest> {
           );
         }
         if (kind === "Permissions") {
-          permissions = effectivePermissions(content, permissions);
+          permissionPolicy = effectivePermissionPolicy(
+            content,
+            permissionPolicy,
+          );
         } else if (kind === "Limits") {
           const parsed = parseLimits(content, { overflow, budget });
           overflow = parsed.overflow;
@@ -86,7 +96,14 @@ async function manifests(path: string): Promise<Manifest> {
       throw error;
     }
   }
-  return { permissions, overflow, budget, bindings };
+  return {
+    permissions: permissionPolicy?.capabilities,
+    permissionPolicy,
+    overflow,
+    budget,
+    bindings,
+    manifests: manifestPaths,
+  };
 }
 
 export async function inherited(path: string): Promise<Manifest> {

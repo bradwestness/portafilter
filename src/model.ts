@@ -41,6 +41,12 @@ export type Condition =
     operator: Comparison;
     value: Scalar;
   }
+  | {
+    kind: "compareRef";
+    left: Reference;
+    operator: Comparison;
+    right: Reference;
+  }
   | { kind: "string"; reference: Reference; test: StringTest }
   | { kind: "not"; operand: Condition }
   | { kind: "and" | "or"; left: Condition; right: Condition };
@@ -115,10 +121,12 @@ export type Fixture =
   };
 
 export type ScenarioStep =
+  | { kind: "fixture"; line: number; fixture: Fixture }
   | { kind: "invoke"; line: number; args: Scalar[] }
   | { kind: "advance"; line: number; milliseconds: number }
   | { kind: "returns"; line: number; expected: Value }
   | { kind: "contains"; line: number; expected: string }
+  | { kind: "failsWith"; line: number; fault: string }
   | { kind: "stdout"; line: number; contains: boolean; expected: string }
   | {
     kind: "store";
@@ -134,6 +142,14 @@ export type ScenarioStep =
     url: string;
     called: boolean;
     body?: number[];
+  }
+  | {
+    kind: "calledCount";
+    line: number;
+    method: string;
+    url: string;
+    count: number;
+    lastCall: boolean;
   };
 
 export interface Scenario {
@@ -145,13 +161,22 @@ export interface Scenario {
   steps: ScenarioStep[];
 }
 
+export type SimulationItem =
+  | { kind: "let"; line: number; name: string; args: Scalar[] }
+  | {
+    kind: "property";
+    line: number;
+    args?: Scalar[];
+    condition: Condition;
+  };
+
 export interface Simulation {
   line: number;
   seeds: number;
   start: bigint;
   clock: number;
   fixtures: Fixture[];
-  properties: { line: number; args: Scalar[]; condition: Condition }[];
+  items: SimulationItem[];
 }
 
 export interface TopologyEdge {
@@ -308,6 +333,33 @@ export interface Diagnostic {
   line?: number;
   column?: number;
   witness?: Witness;
+}
+
+export interface EffectivePolicy {
+  permissions: {
+    mode: "only" | "allow" | "deny" | "unspecified";
+    capabilities: string[];
+    denied?: string[];
+  };
+  overflow: OverflowMode;
+  limits?: Record<string, string>;
+}
+
+export interface ArtifactBinding {
+  path: string;
+  digest: string;
+  abi: string;
+}
+
+export interface VerificationEvidence {
+  spec: string;
+  spec_digest: string;
+  core: "verifiedmark-core/0.3";
+  profile: "verifiedmark-ts/0.2";
+  effective_policy: EffectivePolicy;
+  checked_inputs: Record<string, string>;
+  artifact?: ArtifactBinding;
+  eligible: boolean;
 }
 
 export class VerificationError extends Error {

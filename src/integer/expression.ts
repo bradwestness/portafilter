@@ -103,17 +103,28 @@ export interface IntegerFuzz {
   properties: { line: number; condition: Expression }[];
 }
 
+export type IntegerSimulationItem =
+  | {
+    kind: "let";
+    line: number;
+    name: string;
+    args?: IntegerCell[];
+    expression: Expression;
+  }
+  | {
+    kind: "property";
+    line: number;
+    args?: IntegerCell[];
+    condition: Expression;
+  };
+
 export interface IntegerSimulation {
   line: number;
   seeds: number;
   start: bigint;
   clock: number;
   fixtures: Fixture[];
-  properties: {
-    line: number;
-    args: IntegerCell[];
-    condition: Expression;
-  }[];
+  items: IntegerSimulationItem[];
 }
 
 export interface IntegerSequenceCall {

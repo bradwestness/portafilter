@@ -81,6 +81,11 @@ function bindCondition(condition: Condition, args: Arguments): Condition {
         }
         : { ...condition, reference: parameter };
     }
+    case "compareRef":
+      throw new VerificationError(
+        "proof",
+        "Comparing two bindings is unsupported in scalar preconditions.",
+      );
     case "compare": {
       if (condition.reference.kind !== "input") {
         throw new VerificationError(

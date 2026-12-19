@@ -22,6 +22,10 @@ import {
   type Value,
   VerificationError,
 } from "./model.ts";
+import {
+  checkSequenceBindings,
+  collectModuleTitles,
+} from "./sequence-parse.ts";
 import type { StepOutcome } from "./simulation.ts";
 import { checkTopology, type TopologyUnit } from "./topology.ts";
 import { effectSequenceCode, type SequenceRunSpec } from "./virtual-host.ts";
@@ -103,8 +107,13 @@ export function checkModuleCapabilities(
     for (const scenario of spec.scenarios) {
       for (const step of scenario.steps) {
         if (step.kind === "store") requirements.add(step.capability);
-        else if (step.kind === "called") requirements.add("http");
-        else if (step.kind === "stdout") requirements.add("io");
+        else if (step.kind === "called" || step.kind === "calledCount") {
+          requirements.add("http");
+        } else if (step.kind === "fixture") {
+          requirements.add(
+            step.fixture.kind === "store" ? step.fixture.capability : "http",
+          );
+        } else if (step.kind === "stdout") requirements.add("io");
         else if (step.kind === "advance") requirements.add("clock");
       }
     }
@@ -234,6 +243,11 @@ export async function loadEffectGraph(
         first.topology,
       );
     }
+    checkSequenceBindings(paired.sequences, {
+      path,
+      document: paired,
+      dependencies,
+    });
     if (!await regularPath(resolved)) {
       throw new VerificationError(
         "dependencies",
@@ -294,20 +308,6 @@ interface ResolvedEffectCall extends SequenceCall {
   inputs: Inputs;
   moduleIndex: number;
   host: boolean;
-}
-
-function collectModules(root: EffectModule): Map<string, EffectModule[]> {
-  const seen = new Set<string>();
-  const map = new Map<string, EffectModule[]>();
-  function visit(mod: EffectModule): void {
-    if (seen.has(mod.path)) return;
-    seen.add(mod.path);
-    const title = mod.document.title;
-    map.set(title, [...(map.get(title) ?? []), mod]);
-    for (const { unit } of mod.dependencies.values()) visit(unit);
-  }
-  visit(root);
-  return map;
 }
 
 function resolveEffectCall(
@@ -399,7 +399,7 @@ export async function checkEffectSequences(
 ): Promise<{ checked: number; failure?: Diagnostic }> {
   const sequences = root.document.sequences;
   if (!sequences.length) return { checked: 0 };
-  const modules = collectModules(root);
+  const modules = collectModuleTitles(root);
   const runnerFiles: string[] = [];
   const indexByRunner = new Map<string, number>();
   const resolved: { seed: number; calls: ResolvedEffectCall[] }[] = [];

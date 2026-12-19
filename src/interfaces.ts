@@ -84,6 +84,11 @@ function validateInterfaceCondition(
       validateInterfaceCondition(condition.left, types);
       validateInterfaceCondition(condition.right, types);
       return;
+    case "compareRef":
+      throw new VerificationError(
+        "check",
+        "Interface contract uses an invalid scalar operand.",
+      );
   }
   const ref = condition.reference;
   const type = types.get(ref.kind === "input" ? ref.name : "result");
