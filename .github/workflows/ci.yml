@@ -18,27 +18,90 @@ jobs:
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - name: Classify changed paths
+        id: changes
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          if [ "$EVENT_NAME" != "pull_request" ]; then
+            echo "run_full=true" >> "$GITHUB_OUTPUT"
+            echo "site_changed=false" >> "$GITHUB_OUTPUT"
+            echo "Non-PR event ($EVENT_NAME); running full CI."
+            exit 0
+          fi
+
+          CHANGED_FILES=$(git diff --name-only "$BASE_SHA...$HEAD_SHA" 2>/dev/null || git diff --name-only HEAD^1 HEAD 2>/dev/null || true)
+          if [ -z "$CHANGED_FILES" ]; then
+            echo "run_full=true" >> "$GITHUB_OUTPUT"
+            echo "site_changed=false" >> "$GITHUB_OUTPUT"
+            echo "Could not determine changed files; running full CI."
+            exit 0
+          fi
+
+          run_full=false
+          site_changed=false
+          while IFS= read -r file; do
+            [ -z "$file" ] && continue
+            case "$file" in
+              *.v.md)
+                run_full=true
+                ;;
+              site/*)
+                site_changed=true
+                ;;
+              docs/*|README.md|CHANGELOG.md|ROADMAP.md|AGENTS.md|CONTRIBUTING.md|SECURITY.md|LICENSE)
+                ;;
+              *)
+                run_full=true
+                ;;
+            esac
+          done <<< "$CHANGED_FILES"
+
+          echo "run_full=$run_full" >> "$GITHUB_OUTPUT"
+          echo "site_changed=$site_changed" >> "$GITHUB_OUTPUT"
+          if [ "$run_full" = "true" ]; then
+            echo "Code, config, or VerifiedMark spec changed; running full CI."
+          elif [ "$site_changed" = "true" ]; then
+            echo "Docs/site-only PR detected; running lightweight site formatting check."
+          else
+            echo "Docs/prose-only PR detected; skipping heavy CI checks."
+          fi
       - uses: denoland/setup-deno@v2
+        if: steps.changes.outputs.run_full == 'true' || steps.changes.outputs.site_changed == 'true'
         with:
           deno-version: v2.9.9
+      - name: Check site formatting
+        if: steps.changes.outputs.run_full != 'true' && steps.changes.outputs.site_changed == 'true'
+        run: deno fmt --check site/
       - name: Install Z3
+        if: steps.changes.outputs.run_full == 'true'
         run: sudo apt-get update && sudo apt-get install --no-install-recommends -y z3
-      - run: deno task ci
-      - run: deno publish --dry-run
+      - if: steps.changes.outputs.run_full == 'true'
+        run: deno task ci
+      - if: steps.changes.outputs.run_full == 'true'
+        run: deno publish --dry-run
       - name: Check out the frozen VerifiedMark reference
+        if: steps.changes.outputs.run_full == 'true'
         uses: actions/checkout@v7
         with:
           repository: bradwestness/verifiedmark
           path: .verifiedmark-reference
           ref: v0.2.0
       - name: Check out the upstream TypeScript profile fixtures
+        if: steps.changes.outputs.run_full == 'true'
         uses: actions/checkout@v7
         with:
           repository: bradwestness/verifiedmark
           path: .verifiedmark-profile
           ref: a025b2b819ebeb2fa2d747ce01bcbe3bc9378dea # VerifiedMark v0.2.4
-      - run: deno task conformance:reports .verifiedmark-reference .verifiedmark-profile
+      - if: steps.changes.outputs.run_full == 'true'
+        run: deno task conformance:reports .verifiedmark-reference .verifiedmark-profile
       - name: Check the shared TypeScript and checked JavaScript boundary
+        if: steps.changes.outputs.run_full == 'true'
         run: |
           for profile in typescript javascript; do
             python3 .verifiedmark-profile/scripts/check-shared-execution.py "$profile" \
