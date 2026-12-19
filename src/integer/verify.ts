@@ -3,6 +3,7 @@ import { callEncoder } from "./calls.ts";
 import { readFixtureBytes } from "../cases.ts";
 import { type BytesValue, byteWitness, isBytes } from "./bytes.ts";
 import { checkFuzzInputs, checkIntegerFuzz, fuzzRuns } from "./fuzz.ts";
+import { checkIntegerSequences } from "./sequence.ts";
 import { checkIntegerSimulations } from "./simulate.ts";
 import { equals, executeRunner, prepareRunner } from "../examples.ts";
 import {
@@ -58,6 +59,7 @@ interface Result {
   identities: string[];
   examples: number;
   fuzz: number;
+  sequences: number;
   simulations: number;
   proved: number;
   failure?: Diagnostic;
@@ -77,6 +79,7 @@ export async function verifyIntegers(
     identities: [...new Set(units.map(({ identity }) => identity))],
     examples: 0,
     fuzz: 0,
+    sequences: 0,
     simulations: 0,
     proved: 0,
   };
@@ -127,6 +130,13 @@ export async function verifyIntegers(
         };
         return result;
       }
+      if (units[index + 1]?.path === unit.path) continue;
+      const sequence = await checkIntegerSequences(temp, index, unit);
+      if (sequence.failure) {
+        result.failure = { ...sequence.failure, spec: unit.path };
+        return result;
+      }
+      result.sequences += sequence.checked;
     } catch (error) {
       throw error instanceof VerificationError
         ? error.inSpec(unit.path)
@@ -387,7 +397,10 @@ async function executeInputs(
   );
 }
 
-function matchExample(actual: IntegerValue, expected: IntegerValue): boolean {
+export function matchExample(
+  actual: IntegerValue,
+  expected: IntegerValue,
+): boolean {
   if (isBytes(actual) || isBytes(expected)) {
     return isBytes(actual) && isBytes(expected) &&
       actual.bytes.length === expected.bytes.length &&

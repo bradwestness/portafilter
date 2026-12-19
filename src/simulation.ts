@@ -1,4 +1,9 @@
 import { evaluate } from "./condition.ts";
+import {
+  checkContractGiven,
+  checkContractReturns,
+  positionalInputs,
+} from "./effect-sequence.ts";
 import type {
   Diagnostic,
   RawReplaySeed,
@@ -106,6 +111,15 @@ function checkProperties(
   outcomes: StepOutcome[],
 ): Diagnostic | undefined {
   for (const [index, property] of plan.simulation.properties.entries()) {
+    const inputs = positionalInputs(spec.signature, property.args);
+    if (!checkContractGiven(spec, inputs)) {
+      return failed(
+        spec,
+        plan,
+        "Simulation input violates a Given clause.",
+        index,
+      );
+    }
     const outcome = outcomes[index];
     if (!outcome || outcome.error || outcome.value === undefined) {
       return failed(
@@ -117,6 +131,10 @@ function checkProperties(
       );
     }
     try {
+      const contractErr = checkContractReturns(spec, inputs, outcome.value);
+      if (contractErr) {
+        return failed(spec, plan, contractErr, index, outcome.value);
+      }
       if (!evaluate(property.condition, {}, outcome.value)) {
         return failed(
           spec,

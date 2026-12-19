@@ -2,6 +2,18 @@
 
 ## [Unreleased]
 
+- Support `## Sequence` and `#### Sequence` on portable BigInt modules and
+  effectful virtual-host modules (including multi-module `participant Alias as
+  workspace/module` bindings, shared virtual host state across calls, and
+  non-empty `Note ...: stdout "..."` assertions).
+- Allow `## Tests` native suites in both TypeScript and checked JavaScript to
+  exercise BigInt, `Uint8Array`, records, and effectful modules via sandboxed
+  workspace-confined snapshots without forcing test bodies through the scalar
+  proof lowerer.
+- Emit `digests` (`sha256:<64 hex>`) in verification reports, accept `blake3:`
+  digests and `.py.v.md` (`verifiedmark-python/0.1`) / `.go.v.md`
+  (`verifiedmark-go/0.1`) foreign receipts, and allow `## Imports`,
+  `## Topology`, and `Given`/`Returns` contracts on effect modules.
 - Execute portable BigInt `#### Simulate` multi-seed sweeps with `seed_start`,
   optional `- Given` clauses, first-seed replay determinism checks, and exact
   64-bit seed witnesses across both `.ts.v.md` and `.js.v.md`.

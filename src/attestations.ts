@@ -1,3 +1,4 @@
+import { matchesDigest } from "./blake3.ts";
 import { importRule } from "./core/syntax.ts";
 import { parseCore } from "./core/document.ts";
 import { enforceOverflowCeiling, overflowMode } from "./limits.ts";
@@ -23,6 +24,8 @@ const profiles: Readonly<Record<string, string>> = {
   cs: "verifiedmark-dotnet/0.2",
   wasm: "verifiedmark-wasm/0.2",
   trn: "verifiedmark-wasm/0.2",
+  py: "verifiedmark-python/0.1",
+  go: "verifiedmark-go/0.1",
 };
 
 const portable = new Set([
@@ -126,12 +129,12 @@ function passing(value: unknown): boolean {
       (Array.isArray(report.reports) && report.reports.every(passing)));
 }
 
-function verifyReceipt(
+async function verifyReceipt(
   receipt: unknown,
   relative: string,
   profile: string,
-  hash: string,
-): Readonly<Record<string, unknown>> {
+  bytes: Uint8Array<ArrayBuffer>,
+): Promise<Readonly<Record<string, unknown>>> {
   const report = record(receipt);
   if (!passing(report)) {
     throw new VerificationError(
@@ -146,7 +149,7 @@ function verifyReceipt(
   );
   const digest = record(owners[0]?.digests)?.[relative];
   if (
-    owners.length !== 1 || digest !== hash ||
+    owners.length !== 1 || !await matchesDigest(bytes, digest) ||
     record(owners[0]?.extensions)?.core_conformance === "partial"
   ) {
     throw new VerificationError(
@@ -206,10 +209,13 @@ export async function verifyForeignDependency(
   const relative = path.slice(
     context.root.endsWith("/") ? context.root.length : context.root.length + 1,
   );
-  const hash = "sha256:" +
-    new Uint8Array(await crypto.subtle.digest("SHA-256", bytes)).toHex();
   const profile = expectedProfile(path);
-  const artifactDigests = verifyReceipt(receipt, relative, profile, hash);
+  const artifactDigests = await verifyReceipt(
+    receipt,
+    relative,
+    profile,
+    bytes,
+  );
   const spec = parseForeign(bytes);
   if (
     !spec.sections.includes("Behavior") || !spec.functions.length ||

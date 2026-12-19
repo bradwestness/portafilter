@@ -5,6 +5,7 @@ import {
   parseByteValue,
 } from "./examples.ts";
 import { parseIntegerFuzz } from "./fuzz.ts";
+import { parseIntegerSequence } from "./sequence.ts";
 import { parseIntegerSimulation } from "./simulate.ts";
 import { VerificationError } from "../model.ts";
 import { fencedSections, type SourceLine } from "../spec-blocks.ts";
@@ -242,7 +243,9 @@ class Parser {
   }
 }
 
-function integerConstants(lines: SourceLine[]): Map<string, Expression> {
+export function integerConstants(
+  lines: SourceLine[],
+): Map<string, Expression> {
   const result = new Map<string, Expression>();
   for (const line of lines) {
     const [, expression] = line.text.split(tick);
@@ -329,6 +332,10 @@ export function integerBody(
               new Parser(value, line, scope, declared).finish(),
           ),
         );
+        continue;
+      }
+      if (/^#### Sequence(?:: .+)?$/.test(heading.text)) {
+        (plan.sequences ??= []).push(parseIntegerSequence(heading, lines));
         continue;
       }
       if (!heading.text.startsWith("#### Fuzz ")) {

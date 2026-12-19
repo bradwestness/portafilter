@@ -1,11 +1,9 @@
 import { type ForeignAttestation, indexAttestations } from "./attestations.ts";
+import { sha256Digest } from "./blake3.ts";
+import { isEffectDocument } from "./effect-sequence.ts";
 import { verifyIntegers } from "./integer/verify.ts";
 import { checkFuzz, fuzzInputs } from "./fuzz.ts";
-import {
-  type NativeSuite,
-  nativeSuite,
-  validateNativeSuite,
-} from "./native-tests.ts";
+import { runNativeSuite } from "./native-tests.ts";
 import { failureSection, parseCore } from "./core/document.ts";
 import { resolveCases } from "./cases.ts";
 import {
@@ -33,7 +31,6 @@ import { readMarkdown } from "./read-spec.ts";
 import { readSpec } from "./workspace-spec.ts";
 import { parseFailureExpectation } from "./spec.ts";
 import { assertInterface } from "./interfaces.ts";
-import { declaredImports } from "./imports.ts";
 import { checkSequences } from "./sequence.ts";
 import { collectSpecs, modulePaths, workspaceRoot } from "./workspace.ts";
 
@@ -52,6 +49,7 @@ export interface VerificationReport {
     simulations_run?: number;
   };
   diagnostics: Diagnostic[];
+  digests?: Record<string, string>;
   extensions: {
     core_baseline: "verifiedmark-core/0.2";
     core_conformance: "partial";
@@ -69,7 +67,6 @@ async function verifyUnit(
   unit: Unit,
   index: number,
   report: VerificationReport,
-  native = false,
 ): Promise<Diagnostic | undefined> {
   const scenarios = machineExamples(unit);
   const fuzz = fuzzInputs(unit.spec.fuzz);
@@ -91,10 +88,7 @@ async function verifyUnit(
     actual.slice(0, examples.length),
     "example",
   );
-  if (native) {
-    report.extensions.native_tests_checked =
-      (report.extensions.native_tests_checked ?? 0) + examplesResult.checked;
-  } else report.summary.examples_checked += examplesResult.checked;
+  report.summary.examples_checked += examplesResult.checked;
   if (examplesResult.failure) return examplesResult.failure;
   if (scenarios.length) {
     const machine = checkExamples(
@@ -145,20 +139,18 @@ async function verifySpec(
       );
     }
     const core = parseCore(markdown);
-    const suite = core.sections.includes("Tests")
-      ? await nativeSuite(path, markdown, core)
-      : undefined;
-    const document: SpecDocument = suite
-      ? {
-        title: core.title,
-        kind: "Tests",
-        functions: [suite.spec],
-        sequences: [],
-        implements: [],
-        imports: [],
-        bindings: new Map(),
-      }
-      : await readSpec(path, markdown);
+    if (core.sections.includes("Tests")) {
+      temp = await Deno.makeTempDir({ prefix: "portafilter-" });
+      report.summary.specs_checked++;
+      const suite = await runNativeSuite(temp, path, markdown, core, reports);
+      report.extensions.native_tests_checked =
+        (report.extensions.native_tests_checked ?? 0) + suite.checked;
+      if (suite.failure) {
+        report.diagnostics.push({ ...suite.failure, spec: path });
+      } else checked.add(identity);
+      return;
+    }
+    const document = await readSpec(path, markdown);
     const spec = document.functions[0];
     if (!spec) throw new VerificationError("parse", "Expected a function.");
     target = spec.signature.name;
@@ -180,20 +172,14 @@ async function verifySpec(
       );
       return;
     }
-    if (
-      document.functions.some((fn) =>
-        fn.scenarios.length || fn.simulations.length
-      )
-    ) {
-      await verifyEffects(temp, path, document, spec, report, reports);
-      checked.add(identity);
+    if (isEffectDocument(document)) {
+      await verifyEffects(temp, path, document, report, checked, reports);
       return;
     }
     await verifyGraph(
       temp,
       path,
       document,
-      suite,
       report,
       checked,
       reports,
@@ -239,6 +225,10 @@ async function verifyIntegerDocument(
   if (result.fuzz) {
     report.summary.fuzz_runs = (report.summary.fuzz_runs ?? 0) + result.fuzz;
   }
+  if (result.sequences) {
+    report.extensions.sequences_checked =
+      (report.extensions.sequences_checked ?? 0) + result.sequences;
+  }
   if (result.simulations) {
     report.summary.simulations_run = (report.summary.simulations_run ?? 0) +
       result.simulations;
@@ -247,35 +237,20 @@ async function verifyIntegerDocument(
   else for (const identity of result.identities) checked.add(identity);
 }
 
-function validateEffectDocument(document: SpecDocument): void {
-  if (
-    document.functions.length !== 1 || document.sequences.length ||
-    document.implements.length || document.imports.length ||
-    document.bindings.size
-  ) {
-    throw new VerificationError(
-      "capabilities",
-      "Effect modules support one function and its virtual host checks.",
-    );
-  }
-}
-
 async function verifyGraph(
   temp: string,
   path: string,
   document: SpecDocument,
-  suite: NativeSuite | undefined,
   report: VerificationReport,
   checked: Set<string>,
   reports: ReadonlyMap<string, unknown>,
   activate: (unit: Unit) => void,
 ): Promise<void> {
-  const units = (await loadGraph(path, temp, document, suite?.source, reports))
+  const units = (await loadGraph(path, temp, document, undefined, reports))
     .filter((unit) => !checked.has(unit.identity));
   report.summary.specs_checked += new Set(units.map(({ path }) => path)).size;
   for (const unit of units) {
     activate(unit);
-    if (suite && unit.path === path) validateNativeSuite(unit, suite);
     const failure = await proveUnit(unit, report);
     if (failure) {
       report.diagnostics.push({
@@ -288,13 +263,7 @@ async function verifyGraph(
   }
   for (const [index, unit] of units.entries()) {
     activate(unit);
-    const failure = await verifyUnit(
-      temp,
-      unit,
-      index,
-      report,
-      !!suite && unit.path === path,
-    );
+    const failure = await verifyUnit(temp, unit, index, report);
     if (failure) {
       report.diagnostics.push({
         ...failure,
@@ -350,32 +319,49 @@ async function verifyEffects(
   temp: string,
   path: string,
   document: SpecDocument,
-  spec: Spec,
   report: VerificationReport,
+  checked: Set<string>,
   reports: ReadonlyMap<string, unknown>,
 ): Promise<void> {
-  if (document.imports.length) {
-    const dir = await Deno.realPath(modulePaths(path).parent || ".");
-    await declaredImports(document, dir, await workspaceRoot(dir), reports);
-  }
-  validateEffectDocument(document);
-  report.summary.specs_checked++;
-  const result = await runEffects(temp, path, spec);
-  if (spec.scenarios.length) {
+  const result = await runEffects(temp, path, document, checked, reports);
+  report.summary.specs_checked += result.identities.length;
+  if (result.scenarios) {
     report.extensions.scenarios_checked =
       (report.extensions.scenarios_checked ?? 0) + result.scenarios;
   }
-  if (spec.simulations.length) {
+  if (result.sequences) {
+    report.extensions.sequences_checked =
+      (report.extensions.sequences_checked ?? 0) + result.sequences;
+  }
+  if (result.simulations) {
     report.summary.simulations_run = (report.summary.simulations_run ?? 0) +
       result.simulations;
   }
-  if (result.failure) {
-    report.diagnostics.push({
-      ...result.failure,
-      spec: path,
-      target: spec.signature.name,
-    });
+  if (result.failure) report.diagnostics.push(result.failure);
+  else for (const id of result.identities) checked.add(id);
+}
+
+async function collectDigests(
+  identities: ReadonlySet<string>,
+): Promise<Record<string, string> | undefined> {
+  if (!identities.size) return undefined;
+  const entries: [string, string][] = [];
+  for (const identity of [...identities].sort()) {
+    try {
+      const parent = modulePaths(identity).parent || ".";
+      const root = await workspaceRoot(parent);
+      const relative = identity.startsWith(root)
+        ? identity.slice(root.endsWith("/") ? root.length : root.length + 1)
+        : modulePaths(identity).basename + ".v.md";
+      const bytes = await Deno.readFile(identity);
+      entries.push([relative, await sha256Digest(bytes)]);
+    } catch {
+      // Skip non-file or removed paths.
+    }
   }
+  if (!entries.length) return undefined;
+  entries.sort(([a], [b]) => a.localeCompare(b));
+  return Object.fromEntries(entries);
 }
 
 function matchExpected(
@@ -462,6 +448,8 @@ export async function verify(
   for (const path of [...specs].sort()) {
     await verifySpec(path, report, checked, reports);
   }
+  const digests = await collectDigests(checked);
+  if (digests) report.digests = digests;
   report.stage = report.diagnostics.at(0)?.stage ?? "ok";
   report.passed = report.diagnostics.length === 0;
   return report;

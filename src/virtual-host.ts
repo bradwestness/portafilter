@@ -9,9 +9,7 @@ const types = [
   "const cases: { fixtures: Fixture[]; clock: number; seed: string; steps: Step[] }[] = ",
 ];
 
-const virtualHost = `
-const results = [];
-for (const scenario of cases) {
+const virtualHostBody = `
   const queue: HttpFixture[] = [];
   const calls: { method: string; url: string; body?: number[] }[] = [];
   const state = { db: new Map<string, string>(), fs: new Map<string, string>() };
@@ -85,6 +83,11 @@ for (const scenario of cases) {
     value, stdout, clock, calls: [...calls], resources: { ...resources },
     storage: { db: Object.fromEntries(state.db), fs: Object.fromEntries(state.fs) },
   });
+`;
+
+const virtualHost = `
+const results = [];
+for (const scenario of cases) {${virtualHostBody}
   for (const step of scenario.steps) {
     try {
       if (step.kind === "advance") {
@@ -109,7 +112,7 @@ console.log(JSON.stringify(results));
 export function scenarioCode(
   spec: Spec,
   plans: VirtualRun[],
-  moduleFile = "implementation.ts",
+  modulePath = "./implementation.ts",
 ): string {
   const cases = plans.map(({ fixtures, steps, clock, seed }) => ({
     fixtures,
@@ -125,10 +128,64 @@ export function scenarioCode(
   }));
   const dispatch = dispatchCode(spec);
   return `import { ${spec.signature.name} as runCase } from ${
-    JSON.stringify("./" + moduleFile)
+    JSON.stringify(modulePath)
   };\n` +
     `const invoke = ${dispatch};\n` +
     types.join("\n") + JSON.stringify(cases) + ";\n" + virtualHost;
+}
+
+export interface SequenceRunSpec {
+  seed: number;
+  calls: {
+    moduleIndex: number;
+    name: string;
+    host: boolean;
+    args: (string | number | boolean)[];
+  }[];
+}
+
+export function effectSequenceCode(
+  modules: readonly string[],
+  sequences: readonly SequenceRunSpec[],
+): string {
+  const imports = modules.map((file, index) =>
+    `import * as m${index} from ${JSON.stringify("./modules/" + file)};`
+  );
+  const cases = sequences.map(({ seed, calls }) => ({
+    fixtures: [],
+    clock: 0,
+    seed: String(seed),
+    calls,
+  }));
+  return [
+    ...imports,
+    types[0],
+    types[1],
+    "const cases: { fixtures: Fixture[]; clock: number; seed: string; calls: { moduleIndex: number; name: string; host: boolean; args: (string | number | boolean)[] }[] }[] = " +
+    JSON.stringify(cases) + ";",
+    `const mods: Record<string, (...args: unknown[]) => unknown>[] = [${
+      modules.map((_, i) =>
+        `m${i} as unknown as Record<string, (...args: unknown[]) => unknown>`
+      ).join(", ")
+    }];`,
+    "const results = [];",
+    `for (const scenario of cases) {${virtualHostBody}`,
+    "  for (const call of scenario.calls) {",
+    "    try {",
+    '      stdout = "";',
+    "      const fn = mods[call.moduleIndex]?.[call.name];",
+    '      if (typeof fn !== "function") throw new Error("Missing exported sequence function.");',
+    "      value = call.host ? await fn(...call.args, host) : await fn(call.args[0], request, now);",
+    "      steps.push(observed());",
+    "    } catch (error) {",
+    "      steps.push({ ...observed(), error: String(error) });",
+    "      break;",
+    "    }",
+    "  }",
+    "  results.push(steps);",
+    "}",
+    "console.log(JSON.stringify(results));",
+  ].join("\n");
 }
 
 function dispatchCode(spec: Spec): string {

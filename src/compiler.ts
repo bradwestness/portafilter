@@ -6,6 +6,10 @@ import {
   type EffectImplementation,
   pluginName as effectPlugin,
 } from "./lower-effects.ts";
+import {
+  pluginName as testsPlugin,
+  type TestModuleInfo,
+} from "./lower-tests.ts";
 import { pluginName as purePlugin } from "./lower.ts";
 import { type Module, VerificationError } from "./model.ts";
 import { run } from "./process.ts";
@@ -42,17 +46,22 @@ interface Payload {
   module?: Module;
   effects?: EffectImplementation;
   integers?: IntegerModule;
+  tests?: TestModuleInfo;
   unsupported?: string;
 }
 
 async function lower(
   temp: string,
   sourcePath: string,
-  kind: "pure" | "effects" | "integer",
+  kind: "pure" | "effects" | "integer" | "tests",
 ): Promise<Payload> {
   const extension = import.meta.url.endsWith(".js") ? "js" : "ts";
-  const filename =
-    { pure: "lower", effects: "lower-effects", integer: "integer/lower" }[kind];
+  const filename = {
+    pure: "lower",
+    effects: "lower-effects",
+    integer: "integer/lower",
+    tests: "lower-tests",
+  }[kind];
   const plugin = new URL(`./${filename}.${extension}`, import.meta.url).href;
   const config = `${temp}/lower.json`;
   await Deno.writeTextFile(
@@ -87,7 +96,12 @@ async function lower(
     );
   }
   const code = `${
-    { pure: purePlugin, effects: effectPlugin, integer: integerPlugin }[kind]
+    {
+      pure: purePlugin,
+      effects: effectPlugin,
+      integer: integerPlugin,
+      tests: testsPlugin,
+    }[kind]
   }/lower`;
   const reports = result.diagnostics.filter((diagnostic) =>
     diagnostic.code === code
@@ -152,4 +166,15 @@ export async function loadIntegerImplementation(
     );
   }
   return result.integers;
+}
+
+export async function loadTestImplementation(
+  temp: string,
+  path: string,
+): Promise<TestModuleInfo> {
+  const result = await lower(temp, path, "tests");
+  if (!result.tests) {
+    throw new VerificationError("tool", "Deno did not return test functions.");
+  }
+  return result.tests;
 }

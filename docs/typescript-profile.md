@@ -43,11 +43,13 @@ checks. Integer arithmetic requires a portable integer implementation model.
 
 ## Portable integers, bytes, and records
 
-Checked JavaScript can declare `bigint` and `boolean` in
-`@param` and `@returns` tags. The verifier checks the JavaScript snapshot and
-lowers it through the same portable proof path as TypeScript. A plain
-`bigint` annotation binds the Core signed 64-bit input or result boundary.
-The portable byte and record bindings below require TypeScript.
+Checked JavaScript can declare `bigint`, `boolean`, `Uint8Array`, and JSDoc
+`@typedef` aliases (`@typedef {bigint} i32`, `@typedef {bigint} i64`, immutable
+`@typedef {{ readonly field: type }} Name` records, `Record | null` optional
+returns, and finite string-literal unions) in `@param` and `@returns` tags. The
+verifier checks the JavaScript snapshot with `checkJs` and lowers it through the
+same proof and execution pipelines as TypeScript. A plain `bigint` annotation
+binds the Core signed 64-bit input or result boundary.
 
 `int` and `i64` map to TypeScript `bigint`. Declare `type i32 = bigint` to
 distinguish the signed 32-bit domain. The profile checks typed inputs and
@@ -94,19 +96,22 @@ and every omitted pair must return `"rejected"`. A start marker, when present,
 requires every declared state to be reachable. Every declared event appears
 on a transition. State and event unions provide the exhaustive input domain.
 A declared `Terminal check` is verified against the terminal markers for every
-state. Pure scalar `sequenceDiagram` checks call functions, check their returns,
-and carry a replay seed. A single unbound receiver addresses the local
-module. Use `participant Alias as workspace/module` to identify receivers
-across the verified module graph.
+state. `sequenceDiagram` checks execute across pure scalar, portable BigInt, and
+effectful virtual-host modules, check return values and `Note ...: stdout`
+assertions, share virtual host state across sequential effectful calls, and
+carry a replay seed. A single unbound receiver addresses the local module. Use
+`participant Alias as workspace/module` to identify receivers across the
+verified module graph.
 
 ## Virtual HTTP and clock
 
-The scenario subset binds one async function with an ordinary string URL
-argument followed by two explicitly typed injected functions. Their profile
-type names are `Fetch` and `Clock`. The function reads an injected HTTP response
-and clock value and returns a scalar or plain record. Scenario modules declare
-`alloc`, `async`, `http`, and `clock`. Each scenario starts with a fresh
-virtual host.
+The scenario subset binds one or more exported functions with either an ordinary
+string URL argument followed by explicitly typed `Fetch` and `Clock` ports, or
+positional scalar arguments followed by a trailing `Host` parameter, in both
+TypeScript and checked JavaScript. Effect modules may declare `## Imports`,
+`## Topology`, `Given`/`Returns` contracts checked on concrete invocations,
+`#### Scenario:`, `#### Simulate`, and `## Sequence` blocks. Each scenario or
+sequence starts with a fresh virtual host.
 
 An HTTP setup clause declares a method, URL, status, and quoted text or raw
 byte body. Repeated setups for a method and URL form a queue. The UTC clock
@@ -137,9 +142,11 @@ snapshot. Modules using bindings need their own production linking step.
 
 `## Imports` can declare workspace-confined TypeScript and checked JavaScript
 spec paths and further attenuate their permissions. Resolved artifacts must
-be regular files within the workspace. A foreign dependency requires a
-trusted passing report from the matching profile and the exact SHA-256 digest
-of the imported Markdown. Supply reports through
+be regular files within the workspace. A foreign dependency (`.rs.v.md`,
+`.cs.v.md`, `.wasm.v.md`, `.trn.v.md`, `.py.v.md`, `.go.v.md`) requires a
+trusted passing report from the matching profile and the exact SHA-256 or BLAKE3
+digest of the imported Markdown. Portafilter emits `digests` (`sha256:<64 hex>`)
+for verified specifications in its JSON reports. Supply foreign reports through
 `verify(paths, { foreignAttestations })` or `--attestations=FILE`. The
 attestation file is a JSON array of objects with a `spec` path relative to
 the current directory and a `report` object.
@@ -161,9 +168,11 @@ first run. Seed ranges extend to the signed 64-bit maximum. JSON reports
 preserve the exact integer token. In the programmatic report, wide seeds
 expose their decimal spelling through the `rawJSON` property.
 
-A TypeScript `## Tests` suite can declare private zero-argument `bool` or `unit`
-functions. The verifier type-checks and runs a snapshot without adding
-production exports.
+A TypeScript or checked JavaScript `## Tests` suite can declare private
+zero-argument `bool` or `unit` functions (including tests that exercise BigInt,
+`Uint8Array`, records, and virtual-host modules via workspace-confined imports).
+The verifier type-checks and runs a sandboxed snapshot without adding production
+exports.
 
 ## Conformance
 
