@@ -5,21 +5,43 @@
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>Portafilter · VerifiedMark for TypeScript and JavaScript</title>
     <meta name="description"
-      content="Write Markdown specs, prove TypeScript contracts with Z3, and run deterministic examples with Deno.">
+      content="Write VerifiedMark (*.ts.v.md, *.js.v.md) specs for frozen verifiedmark-ts/0.1, prove TypeScript and checked JavaScript contracts with Z3, and run deterministic scenarios with Deno.">
+    <meta name="author" content="Brad Westness">
     <meta name="theme-color" content="#f6edde">
-    <meta property="og:title" content="Portafilter">
+    <meta property="og:site_name" content="Portafilter">
+    <meta property="og:title"
+      content="Portafilter · VerifiedMark for TypeScript and JavaScript">
     <meta property="og:description"
-      content="Executable Markdown specs for TypeScript and checked JavaScript.">
+      content="Executable VerifiedMark (verifiedmark-ts/0.1) specs, Z3 formal proofs, and deterministic Deno scenarios for TypeScript and checked JavaScript.">
     <meta property="og:type" content="website">
     <meta property="og:url" content="https://portafilter.westness.cc/">
     <meta property="og:image"
       content="https://portafilter.westness.cc/assets/portafilter.webp">
     <meta property="og:image:alt"
       content="An espresso portafilter filled with ground coffee">
+    <meta name="twitter:card" content="summary_large_image">
     <link rel="canonical" href="https://portafilter.westness.cc/">
     <link rel="icon" href="./assets/mark.svg" type="image/svg+xml">
     <link rel="apple-touch-icon" href="./assets/logo.png">
     <link rel="stylesheet" href="./styles.css">
+    <script type="application/ld+json">
+    {
+      "@context": "https://schema.org",
+      "@type": "SoftwareSourceCode",
+      "name": "Portafilter",
+      "version": "0.2.0",
+      "url": "https://portafilter.westness.cc/",
+      "codeRepository": "https://github.com/bradwestness/portafilter",
+      "programmingLanguage": ["TypeScript", "JavaScript"],
+      "runtimePlatform": "Deno",
+      "license": "https://opensource.org/licenses/MIT",
+      "author": {
+        "@type": "Person",
+        "name": "Brad Westness",
+        "url": "https://brad.westness.cc/about/"
+      }
+    }
+    </script>
   </head>
   <body>
     <a class="skip-link" href="#content">Skip to content</a>
@@ -27,14 +49,20 @@
       <a class="wordmark" href="./" aria-label="Portafilter home">
         <img width="36" height="36" src="./assets/mark.svg" alt="">
         <span>Portafilter</span>
+        <span class="edition-tag">v0.2.0</span>
       </a>
       <nav aria-label="Main">
-        <a href="#menu">Menu</a>
-        <a href="#getting-started">Getting started</a>
+        <a href="#example">Spec vs. Code</a>
+        <a href="#menu">Profile</a>
+        <a href="#getting-started">Quick Start</a>
+        <a href="https://github.com/bradwestness/portafilter/wiki">Wiki</a>
+        <a href="https://jsr.io/@bradwestness/portafilter">JSR</a>
+        <a
+          href="https://github.com/bradwestness/portafilter/releases">Releases</a>
         <a class="repository"
           href="https://github.com/bradwestness/portafilter">
           GitHub
-          <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 17 17 7M7 7h10v10"/></svg>
+          <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 17 17 7M7 7h10v10"/></svg>
         </a>
       </nav>
     </header>
@@ -42,14 +70,44 @@
     <main id="content" class="wrap">
       <section class="hero" aria-labelledby="title">
         <div class="hero-copy">
-          <p
-            class="section-label">VerifiedMark for TypeScript &amp; JavaScript</p>
+          <p class="section-label">
+            VerifiedMark for TypeScript &amp; JavaScript ·
+            <a href="https://github.com/bradwestness/verifiedmark/blob/main/profiles/typescript.md">verifiedmark-ts/0.1</a>
+          </p>
           <h1 id="title">Code, <em>by the spec.</em></h1>
-          <p
-            class="lede">Write the contract in Markdown. Portafilter checks the code, proves the rules with Z3, and runs the examples in Deno.</p>
+          <p class="lede">
+            Write the contract in Markdown (<code>*.ts.v.md</code> or <code>*.js.v.md</code>). Portafilter checks TypeScript and <code>checkJs</code> JavaScript with Deno, proves contracts in Z3, and replays deterministic scenarios with zero runtime dependencies.
+          </p>
+          <div class="install-bar">
+            <span class="install-prompt" aria-hidden="true">$</span>
+            <code
+              id="install-cmd">deno run -A jsr:@bradwestness/portafilter@0.2.0/cli verify</code>
+            <button id="copy-install" class="copy-btn" type="button"
+              aria-label="Copy JSR verify command"
+              title="Copy JSR verify command">
+              <svg class="icon-copy" viewBox="0 0 24 24" width="15" height="15"
+                fill="none" stroke="currentColor" stroke-width="2"
+                stroke-linecap="round" stroke-linejoin="round"
+                aria-hidden="true">
+                <rect width="14" height="14" x="8" y="8" rx="2" ry="2" />
+                <path
+                  d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2" />
+              </svg>
+              <svg class="icon-check" viewBox="0 0 24 24" width="15" height="15"
+                fill="none" stroke="currentColor" stroke-width="2"
+                stroke-linecap="round" stroke-linejoin="round"
+                aria-hidden="true">
+                <path d="M20 6 9 17l-5-5" />
+              </svg>
+            </button>
+          </div>
           <div class="hero-actions">
             <a class="primary"
-              href="#getting-started">Get started <span aria-hidden="true"><svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14m-7-7 7 7-7 7"/></svg></span></a>
+              href="#getting-started">Get started <span aria-hidden="true"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14m-7-7 7 7-7 7"/></svg></span></a>
+            <a class="text-link"
+              href="https://jsr.io/@bradwestness/portafilter">JSR Package</a>
+            <a class="text-link"
+              href="https://github.com/bradwestness/portafilter/releases">Releases</a>
             <a class="text-link"
               href="https://github.com/bradwestness/portafilter/tree/main/examples/hacker-news">Hacker News case study</a>
           </div>
@@ -61,56 +119,318 @@
         </figure>
       </section>
 
+      <dl class="spec-strip" aria-label="Portafilter specifications">
+        <div class="spec-cell">
+          <dt>Frozen Profile</dt>
+          <dd>
+            <a href="https://github.com/bradwestness/verifiedmark/blob/main/profiles/typescript.md"><code>verifiedmark-ts/0.1</code></a>
+            (Core 0.2)
+          </dd>
+        </div>
+        <div class="spec-cell">
+          <dt>Latest Release</dt>
+          <dd>
+            <a href="https://github.com/bradwestness/portafilter/releases/tag/v0.2.0"><code>v0.2.0</code></a>
+            · <a href="https://jsr.io/@bradwestness/portafilter">JSR</a>
+          </dd>
+        </div>
+        <div class="spec-cell">
+          <dt>Languages</dt>
+          <dd>TypeScript &amp; <code>checkJs</code> JavaScript</dd>
+        </div>
+        <div class="spec-cell">
+          <dt>Runtime</dt>
+          <dd>Deno 2.9 · Z3 · Zero App Deps</dd>
+        </div>
+      </dl>
+
+      <section id="example" class="compare" aria-labelledby="example-title">
+        <div class="section-heading">
+          <div>
+            <p class="section-label">Spec to implementation</p>
+            <h2
+              id="example-title">One spec, TypeScript or checked JavaScript</h2>
+          </div>
+          <p>
+            Humans review the Markdown contract; Portafilter proves the <code>i64</code> bounds, <code>Counter</code> invariant, and <code>Option&lt;Counter&gt;</code> return in Z3 for either <code>*.ts</code> or JSDoc <code>*.js</code>.
+          </p>
+        </div>
+
+        <div class="compare-grid">
+          <article class="code-card spec-card">
+            <div class="code-head">
+              <span class="code-file">counter.ts.v.md / counter.js.v.md</span>
+              <span class="code-stamp">Human Reviewed</span>
+            </div>
+            <pre><code><span class="tok-kw"># counter</span>
+
+<span class="tok-ty">## Permissions</span>
+- Only: <span class="tok-str">`alloc`</span>
+
+<span class="tok-ty">## Limits</span>
+- Overflow: checked
+
+<span class="tok-ty">## Invariants</span>
+- <span class="tok-str">`Counter`</span>: <span class="tok-str">`1 &lt;= count &lt;= 100`</span>
+
+<span class="tok-ty">## Behavior</span>
+
+<span class="tok-fn">### `tryCounter(count: i64) -&gt; Option&lt;Counter&gt;`</span>
+
+- When <span class="tok-str">`count &lt; 1 or count &gt; 100`</span>,
+  returns <span class="tok-str">`result is None`</span>
+- When <span class="tok-str">`1 &lt;= count &lt;= 100`</span>,
+  returns <span class="tok-str">`result is Some and unwrap(result).count == count`</span>
+
+| count | returns                      |
+| ----- | ---------------------------- |
+| 0     | None                         |
+| 100   | Some(Counter { count: 100 }) |</code></pre>
+          </article>
+
+          <div class="impl-stack">
+            <article class="code-card impl-card">
+              <div class="code-head">
+                <span class="code-file">counter.ts</span>
+                <span
+                  class="code-stamp stamp-proved">TypeScript · Z3 Proved</span>
+              </div>
+              <pre><code><span class="tok-kw">type</span> <span class="tok-ty">Counter</span> = { <span class="tok-kw">readonly</span> count: <span class="tok-ty">bigint</span> };
+
+<span class="tok-kw">export function</span> <span class="tok-fn">tryCounter</span>(count: <span class="tok-ty">bigint</span>): <span class="tok-ty">Counter</span> | <span class="tok-kw">null</span> {
+  <span class="tok-kw">if</span> (count &lt; <span class="tok-num">1n</span> || count &gt; <span class="tok-num">100n</span>) <span class="tok-kw">return null</span>;
+  <span class="tok-kw">return</span> { count };
+}</code></pre>
+            </article>
+
+            <article class="code-card impl-card">
+              <div class="code-head">
+                <span class="code-file">counter.js</span>
+                <span
+                  class="code-stamp stamp-proved">Checked JS · checkJs + Z3</span>
+              </div>
+              <pre><code><span class="tok-cm">/** @typedef {{ readonly count: bigint }} Counter */</span>
+
+<span class="tok-cm">/**
+ * @param {bigint} count
+ * @returns {Counter | null}
+ */</span>
+<span class="tok-kw">export function</span> <span class="tok-fn">tryCounter</span>(count) {
+  <span class="tok-kw">if</span> (count &lt; <span class="tok-num">1n</span> || count &gt; <span class="tok-num">100n</span>) <span class="tok-kw">return null</span>;
+  <span class="tok-kw">return</span> { count };
+}</code></pre>
+            </article>
+          </div>
+        </div>
+
+        <ul class="example-links">
+          <li>
+            <a href="https://github.com/bradwestness/portafilter/blob/main/conformance/valid/core/refund.ts.v.md"><code>refund.ts.v.md</code></a>
+            proves checked-overflow <code>i64</code> refund bounds beyond IEEE 754 safe integers.
+          </li>
+          <li>
+            <a href="https://github.com/bradwestness/portafilter/blob/main/conformance/valid/core/optional-counter.ts.v.md"><code>optional-counter.ts.v.md</code></a>
+            verifies immutable <code>readonly</code> record invariants on <code>Option&lt;Counter&gt;</code>.
+          </li>
+          <li>
+            <a href="https://github.com/bradwestness/portafilter/tree/main/examples/hacker-news">Hacker News reader</a>
+            verifies HTTP, JSON, and refresh-state decisions across a full web app.
+          </li>
+        </ul>
+      </section>
+
       <section id="menu" class="menu" aria-labelledby="menu-title">
         <div class="section-heading">
-          <h2 id="menu-title">On the menu</h2>
-          <p>The tools in a Portafilter verification run.</p>
+          <div>
+            <p class="section-label">Frozen profile · verifiedmark-ts/0.1</p>
+            <h2 id="menu-title">Profile highlights</h2>
+          </div>
+          <p>
+            Read the canonical <a href="https://github.com/bradwestness/verifiedmark/blob/main/profiles/typescript.md"><code>verifiedmark-ts/0.1</code> spec</a> and <a href="https://github.com/bradwestness/portafilter/blob/main/docs/core-conformance.md">Core 0.2 conformance matrix</a>.
+          </p>
         </div>
         <dl class="menu-list">
           <div class="menu-entry">
-            <dt>Executable specs</dt>
-            <dd>Pair a <code>.ts.v.md</code> or <code>.js.v.md</code> file with a named export. Put permissions, contracts, and acceptance examples in the reviewable Markdown.</dd>
-            <dd class="menu-method" aria-hidden="true">Markdown</dd>
+            <dt>
+              <svg class="entry-icon" viewBox="0 0 24 24" width="18" height="18"
+                fill="none" stroke="currentColor" stroke-width="2"
+                stroke-linecap="round" stroke-linejoin="round"
+                aria-hidden="true">
+                <path
+                  d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z" />
+                <path d="M14 2v4a2 2 0 0 0 2 2h4" />
+                <path d="m10 13-2 2 2 2" />
+                <path d="m14 17 2-2-2-2" />
+              </svg>
+              <span>TypeScript &amp; <code>checkJs</code> JavaScript parity</span>
+            </dt>
+            <dd>Pair <code>*.ts.v.md</code> with ordinary TypeScript or <code>*.js.v.md</code> with JSDoc-annotated JavaScript (<code>@param</code>, <code>@returns</code>, <code>@typedef</code>). Deno type-checks both and lowers them through identical proof and execution pipelines.</dd>
+            <dd class="menu-method" aria-hidden="true">TS + JS</dd>
           </div>
           <div class="menu-entry">
-            <dt>Proofs &amp; counterexamples</dt>
-            <dd>Check the TypeScript implementation and prove supported contracts over their input domain. A failed proof includes an input you can replay.</dd>
+            <dt>
+              <svg class="entry-icon" viewBox="0 0 24 24" width="18" height="18"
+                fill="none" stroke="currentColor" stroke-width="2"
+                stroke-linecap="round" stroke-linejoin="round"
+                aria-hidden="true">
+                <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10" />
+                <path d="m9 12 2 2 4-4" />
+              </svg>
+              <span>Portable <code>BigInt</code> &amp; <code>Uint8Array</code> proofs</span>
+            </dt>
+            <dd>Prove <code>i32</code> and <code>i64</code> contracts over <code>bigint</code> in <code>unbounded</code>, <code>checked</code>, or <code>bv</code> (<code>BigInt.asIntN</code>) modes with exact decimal witnesses, plus <code>Uint8Array</code> (<code>bytes</code>) proofs with <code>len</code>, <code>is_empty</code>, <code>load_u8</code>, and bounded <code>forall</code>.</dd>
             <dd class="menu-method" aria-hidden="true">Z3</dd>
           </div>
           <div class="menu-entry">
-            <dt>Scenarios &amp; state machines</dt>
-            <dd>Test virtual HTTP responses and clock changes, check reducer transitions exhaustively, and replay deterministic runs.</dd>
-            <dd class="menu-method" aria-hidden="true">Deno</dd>
+            <dt>
+              <svg class="entry-icon" viewBox="0 0 24 24" width="18" height="18"
+                fill="none" stroke="currentColor" stroke-width="2"
+                stroke-linecap="round" stroke-linejoin="round"
+                aria-hidden="true">
+                <path
+                  d="m12.83 2.18a2 2 0 0 0-1.66 0L2.6 6.08a1 1 0 0 0 0 1.83l8.58 3.91a2 2 0 0 0 1.66 0l8.58-3.9a1 1 0 0 0 0-1.83Z" />
+                <path d="m22 17.65-9.17 4.16a2 2 0 0 1-1.66 0L2 17.65" />
+                <path d="m22 12.65-9.17 4.16a2 2 0 0 1-1.66 0L2 12.65" />
+              </svg>
+              <span>Immutable <code>readonly</code> records &amp; <code>Option&lt;Record&gt;</code></span>
+            </dt>
+            <dd>Declare <code>## Invariants</code> over plain <code>readonly</code> records of integer and boolean fields. Input invariants are assumed, return invariants are proved, and <code>Option&lt;Record&gt;</code> maps to <code>Record | null</code> with guarded <code>unwrap(result)</code>.</dd>
+            <dd class="menu-method" aria-hidden="true">Invariants</dd>
+          </div>
+          <div class="menu-entry">
+            <dt>
+              <svg class="entry-icon" viewBox="0 0 24 24" width="18" height="18"
+                fill="none" stroke="currentColor" stroke-width="2"
+                stroke-linecap="round" stroke-linejoin="round"
+                aria-hidden="true">
+                <circle cx="6" cy="6" r="3" />
+                <circle cx="18" cy="18" r="3" />
+                <path d="M13 6h3a2 2 0 0 1 2 2v7" />
+                <path d="M6 9v12" />
+              </svg>
+              <span>Mermaid FSMs &amp; interaction sequences</span>
+            </dt>
+            <dd>Verify <code>stateDiagram-v2</code> reducers exhaustively across finite state and event unions (<code>Accepted</code>, <code>Rejected</code>, reachability, terminal checks) and replay multi-module <code>sequenceDiagram</code> flows with <code>stdout</code> assertions and replay seeds.</dd>
+            <dd class="menu-method" aria-hidden="true">Mermaid</dd>
+          </div>
+          <div class="menu-entry">
+            <dt>
+              <svg class="entry-icon" viewBox="0 0 24 24" width="18" height="18"
+                fill="none" stroke="currentColor" stroke-width="2"
+                stroke-linecap="round" stroke-linejoin="round"
+                aria-hidden="true">
+                <polyline points="4 17 10 11 4 5" />
+                <line x1="12" x2="20" y1="19" y2="19" />
+              </svg>
+              <span>Virtual <code>Fetch</code>/<code>Clock</code>/<code>Host</code> &amp; 64-bit simulations</span>
+            </dt>
+            <dd>Exercise injected <code>Fetch</code> and <code>Clock</code> ports or a trailing <code>Host</code> (<code>db</code>, <code>fs</code>, <code>fetch</code>, <code>now</code>, <code>random</code>, <code>write</code>) in deterministic scenarios, seeded fuzz blocks, and signed 64-bit replay simulations.</dd>
+            <dd class="menu-method" aria-hidden="true">Deno Host</dd>
+          </div>
+          <div class="menu-entry">
+            <dt>
+              <svg class="entry-icon" viewBox="0 0 24 24" width="18" height="18"
+                fill="none" stroke="currentColor" stroke-width="2"
+                stroke-linecap="round" stroke-linejoin="round"
+                aria-hidden="true">
+                <path d="m16 16 2 2 4-4" />
+                <path
+                  d="M21 10V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l2-1.14" />
+                <path d="m7.5 4.27 9 5.15" />
+                <polyline points="3.29 7 12 12 20.71 7" />
+                <line x1="12" x2="12" y1="22" y2="12" />
+              </svg>
+              <span>Executable <code>.wasm</code> federation receipts</span>
+            </dt>
+            <dd>Refine interfaces via <code>## Implements</code> and <code>## Bindings</code>, emit <code>sha256:</code> digests in <code>verifiedmark-report/0.2</code> JSON, and link foreign specs using trusted SHA-256 or BLAKE3 receipts bound to exact <code>.wasm</code> artifacts.</dd>
+            <dd class="menu-method" aria-hidden="true">Wasm ABI</dd>
           </div>
         </dl>
       </section>
 
       <section id="getting-started" class="guide" aria-labelledby="guide-title">
         <div>
-          <p class="section-label">Getting started</p>
-          <h2 id="guide-title">Run the first spec</h2>
-          <p>Install Deno and put Z3 on your path, then verify the retry policy from a local checkout.</p>
-          <a class="text-link"
-            href="https://github.com/bradwestness/portafilter/blob/main/examples/retry/retry.ts.v.md">Read the retry spec</a>
+          <p class="section-label">Quick start</p>
+          <h2 id="guide-title">Verify directly from JSR</h2>
+          <p>
+            Install Deno 2.9 and put Z3 on your <code>PATH</code>, then run Portafilter directly from JSR or install the global CLI. Your application keeps zero runtime dependencies on Portafilter.
+          </p>
+          <div class="guide-links">
+            <a class="text-link"
+              href="https://jsr.io/@bradwestness/portafilter">JSR Package</a>
+            <a class="text-link"
+              href="https://github.com/bradwestness/portafilter/releases">GitHub Releases</a>
+            <a class="text-link"
+              href="https://github.com/bradwestness/portafilter/wiki">Documentation Wiki</a>
+            <a class="text-link"
+              href="https://github.com/bradwestness/portafilter/blob/main/examples/retry/retry.ts.v.md">Retry spec</a>
+          </div>
         </div>
-        <pre><code>git clone https://github.com/bradwestness/portafilter.git
-cd portafilter
-deno task verify examples/retry</code></pre>
+        <pre><code><span class="tok-cm"># Run directly from JSR without cloning</span>
+deno run -A jsr:@bradwestness/portafilter@0.2.0/cli verify ./src
+
+<span class="tok-cm"># Or install the global CLI from JSR</span>
+deno install --global --name portafilter \
+  --allow-read --allow-write --allow-run=deno,z3 \
+  jsr:@bradwestness/portafilter/cli
+portafilter verify ./src --json
+
+<span class="tok-cm"># Add the programmatic API to a Deno project</span>
+deno add jsr:@bradwestness/portafilter</code></pre>
+      </section>
+
+      <section class="ecosystem" aria-labelledby="ecosystem-title">
+        <div class="ecosystem-head">
+          <p class="section-label">VerifiedMark ecosystem</p>
+          <h2
+            id="ecosystem-title">Six canonical verifiers, one open standard</h2>
+        </div>
+        <ul class="ecosystem-list">
+          <li><a href="https://verifiedmark.westness.cc/"><strong>VerifiedMark</strong><span>Core 0.2 Standard</span></a></li>
+          <li><a href="https://terrane.westness.cc/"><strong>Terrane</strong><span>WebAssembly</span></a></li>
+          <li><a href="https://floorplan.westness.cc/"><strong>Floorplan</strong><span>.NET / C#</span></a></li>
+          <li><a href="https://plimsoll.westness.cc/"><strong>Plimsoll</strong><span>Rust</span></a></li>
+          <li><a href="https://antivenin.westness.cc/"><strong>Antivenin</strong><span>Python</span></a></li>
+          <li><a href="https://storeypole.westness.cc/"><strong>Storeypole</strong><span>Go</span></a></li>
+          <li><a class="ecosystem-current" href="https://portafilter.westness.cc/" aria-current="page"><strong>Portafilter</strong><span>TypeScript &amp; JS</span></a></li>
+        </ul>
       </section>
     </main>
 
     <footer class="footer wrap">
-      <p>Implements frozen <code>verifiedmark-ts/0.1</code> with partial VerifiedMark Core 0.2 execution support.</p>
+      <p>
+        Portafilter <code>v0.2.0</code> · Frozen <a href="https://github.com/bradwestness/verifiedmark/blob/main/profiles/typescript.md"><code>verifiedmark-ts/0.1</code></a> on VerifiedMark Core 0.2.
+      </p>
       <div>
+        <a href="https://jsr.io/@bradwestness/portafilter">JSR</a>
         <a
-          href="https://github.com/bradwestness/portafilter/wiki">Documentation</a>
+          href="https://github.com/bradwestness/portafilter/releases">Releases</a>
+        <a href="https://github.com/bradwestness/portafilter/wiki">Wiki</a>
         <a
           href="https://github.com/bradwestness/portafilter/blob/main/docs/core-conformance.md">Conformance</a>
         <a href="https://verifiedmark.westness.cc/">VerifiedMark</a>
+        <a href="https://github.com/bradwestness/portafilter">GitHub</a>
         <a
-          href="https://github.com/bradwestness/portafilter/blob/main/LICENSE">MIT license</a>
+          href="https://github.com/bradwestness/portafilter/blob/main/LICENSE">MIT</a>
         <span>by <a href="https://westness.cc">Brad Westness</a></span>
       </div>
     </footer>
+
+    <script>
+    (function () {
+      var btn = document.getElementById("copy-install");
+      var cmd = document.getElementById("install-cmd");
+      if (btn && cmd && navigator.clipboard) {
+        btn.addEventListener("click", function () {
+          navigator.clipboard.writeText(cmd.textContent || "").then(function () {
+            btn.classList.add("copied");
+            setTimeout(function () {
+              btn.classList.remove("copied");
+            }, 1600);
+          }).catch(function () {});
+        });
+      }
+    })();
+    </script>
   </body>
 </html>

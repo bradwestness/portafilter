@@ -1,12 +1,45 @@
 # Portafilter Documentation
 
-Portafilter checks TypeScript and checked JavaScript ES modules against adjacent
-[VerifiedMark](https://verifiedmark.westness.cc/) Markdown specs. Deno checks
-module types and runs the examples. Z3 proves supported contracts.
+Portafilter `v0.2.0` checks TypeScript (`*.ts`) and checked JavaScript (`*.js`)
+ES modules against adjacent [VerifiedMark](https://verifiedmark.westness.cc/)
+Markdown specs (`*.ts.v.md`, `*.js.v.md`). It implements the frozen
+[`verifiedmark-ts/0.1`](https://github.com/bradwestness/verifiedmark/blob/v0.2.4/profiles/typescript.md)
+profile from VerifiedMark `v0.2.4` on VerifiedMark Core 0.2. Deno checks module
+types and runs deterministic scenarios and examples; Z3 proves supported
+contracts.
 
-## Verify your first spec
+- **Package:** [`@bradwestness/portafilter` on JSR](https://jsr.io/@bradwestness/portafilter)
+- **Releases:** [GitHub Releases (`v0.2.0`)](https://github.com/bradwestness/portafilter/releases)
+- **Project site:** [portafilter.westness.cc](https://portafilter.westness.cc/)
+- **Upstream profile:** [Frozen `verifiedmark-ts/0.1`](https://github.com/bradwestness/verifiedmark/blob/main/profiles/typescript.md)
 
-Install Deno 2.9 and put Z3 on your `PATH`, then run the retry example:
+## Quick start from JSR
+
+Install Deno 2.9 and put Z3 on your `PATH`, then run Portafilter directly from
+JSR without cloning:
+
+```sh
+deno run -A jsr:@bradwestness/portafilter@0.2.0/cli verify ./src
+```
+
+Or install the global CLI from JSR:
+
+```sh
+deno install --global --name portafilter \
+  --allow-read --allow-write --allow-run=deno,z3 \
+  jsr:@bradwestness/portafilter/cli
+portafilter verify ./src --json
+```
+
+To call `verify(paths)` programmatically from a Deno project:
+
+```sh
+deno add jsr:@bradwestness/portafilter
+```
+
+## Verify the repository examples
+
+To run the bundled examples from a local checkout:
 
 ```sh
 git clone https://github.com/bradwestness/portafilter.git
@@ -22,10 +55,13 @@ which verifies decisions at the HTTP, JSON, and refresh boundaries. Run
 
 ## Reference
 
-- [TypeScript profile (`verifiedmark-ts/0.1`)](typescript-profile) covers supported types,
-  capabilities, contracts, and scenarios.
+- [TypeScript profile (`verifiedmark-ts/0.1`)](typescript-profile) covers
+  supported types, portable `BigInt` and `Uint8Array` proofs, `readonly` record
+  invariants, capabilities, Mermaid state machines and sequences, virtual host
+  scenarios, and `.wasm` federation receipts.
 - [VerifiedMark Core 0.2 conformance](core-conformance) lists the checks
-  Portafilter implements and the remaining execution gaps.
+  Portafilter `v0.2.0` implements against VerifiedMark `v0.2.4` and the
+  remaining execution gaps.
 - [Site publishing](publishing-site) covers the GitHub Pages workflow.
 
 The wiki is published from the repository's
