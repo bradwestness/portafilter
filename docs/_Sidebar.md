@@ -10,6 +10,6 @@
 
 - [Project site](https://portafilter.westness.cc/)
 - [JSR (`@bradwestness/portafilter`)](https://jsr.io/@bradwestness/portafilter)
-- [GitHub Releases (`v0.2.0`)](https://github.com/bradwestness/portafilter/releases)
+- [GitHub Releases (`v0.3.0`)](https://github.com/bradwestness/portafilter/releases)
 - [Frozen `verifiedmark-ts/0.1` spec](https://github.com/bradwestness/verifiedmark/blob/main/profiles/typescript.md)
 - [VerifiedMark](https://verifiedmark.westness.cc/)

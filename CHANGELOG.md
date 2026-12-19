@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-18
+
 - Support mutable record parameters (`mut T` in specs, non-`readonly` fields in
   TypeScript and checked JavaScript) with entry/exit `## Invariants`, direct
   field mutations (`=`, `+=`, `-=`), alias rejection, `void`/`unit` returns,

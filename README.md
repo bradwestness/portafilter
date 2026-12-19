@@ -44,9 +44,11 @@ Run `deno task hn` to open the reader with deterministic sample data at [localho
 
 Pair an ordinary `*.ts` or checked `*.js` module with its adjacent `*.ts.v.md`
 or `*.js.v.md` spec. Portafilter proves contracts for named exports, including
-exact portable integers, byte sequences, and immutable record invariants.
-It checks closed call graphs and interface refinements, executes
-examples and fuzz properties, and verifies Mermaid reducers and sequences.
+exact portable and mixed-width integers, byte sequences, bounded integer arrays,
+and immutable or mutable (`mut T`) record invariants with `old(...)` pre-state
+reasoning. It checks closed call graphs, interface refinements, and optional
+deterministic resource budgets, executes examples and `buf(...)` fuzz
+properties, and verifies Mermaid reducers and sequences.
 Virtual host checks cover HTTP, clock, database, filesystem, stdout, and
 seeded randomness. Verified foreign links accept trusted receipts (SHA-256 or BLAKE3) that bind
 WebAssembly artifacts to their portable contracts. See the

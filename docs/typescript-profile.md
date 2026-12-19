@@ -2,7 +2,7 @@
 
 **Status:** Frozen `verifiedmark-ts/0.1` ([VerifiedMark `v0.2.4`](https://github.com/bradwestness/verifiedmark/blob/v0.2.4/profiles/typescript.md) · [canonical spec](https://github.com/bradwestness/verifiedmark/blob/main/profiles/typescript.md))\
 **Profile ID:** `verifiedmark-ts/0.1`\
-**Tool release:** [Portafilter `v0.2.0`](https://github.com/bradwestness/portafilter/releases/tag/v0.2.0) ([JSR `@bradwestness/portafilter`](https://jsr.io/@bradwestness/portafilter))\
+**Tool release:** [Portafilter `v0.3.0`](https://github.com/bradwestness/portafilter/releases/tag/v0.3.0) ([JSR `@bradwestness/portafilter`](https://jsr.io/@bradwestness/portafilter))\
 **Core baseline:** [VerifiedMark Core 0.2](https://github.com/bradwestness/verifiedmark/blob/v0.2.0/SPEC.md) (`verifiedmark-core/0.2`)
 
 Pair `name.ts.v.md` with `name.ts` and `name.js.v.md` with `name.js`.
@@ -191,6 +191,6 @@ A negative specimen may declare an expected verification stage and diagnostic su
 Use the paired sources under `conformance/valid` and `conformance/invalid` for
 positive and negative implementation tests. A tool must fail closed on Core
 constructs and profile features it does not implement. This profile reference
-describes [Portafilter `v0.2.0`](https://github.com/bradwestness/portafilter/releases/tag/v0.2.0)
+describes [Portafilter `v0.3.0`](https://github.com/bradwestness/portafilter/releases/tag/v0.3.0)
 ([`jsr:@bradwestness/portafilter`](https://jsr.io/@bradwestness/portafilter))
 implementing frozen `verifiedmark-ts/0.1` as published in VerifiedMark `v0.2.4`.
