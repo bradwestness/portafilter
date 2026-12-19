@@ -1,7 +1,10 @@
 # VerifiedMark 0.2 conformance
 
-Portafilter targets [VerifiedMark Core 0.2](https://github.com/bradwestness/verifiedmark/blob/v0.2.0/SPEC.md) (`verifiedmark-core/0.2`)
-with the frozen [TypeScript profile](typescript-profile.md) (`verifiedmark-ts/0.1`)
+[Portafilter `v0.2.0`](https://github.com/bradwestness/portafilter/releases/tag/v0.2.0)
+([JSR `@bradwestness/portafilter`](https://jsr.io/@bradwestness/portafilter))
+targets [VerifiedMark Core 0.2](https://github.com/bradwestness/verifiedmark/blob/v0.2.0/SPEC.md) (`verifiedmark-core/0.2`)
+with the frozen [TypeScript profile](typescript-profile) (`verifiedmark-ts/0.1`,
+[upstream spec](https://github.com/bradwestness/verifiedmark/blob/v0.2.4/profiles/typescript.md))
 and emits [`verifiedmark-report/0.2`](https://verifiedmark.westness.cc/schemas/verify-report.v0.2.schema.json)
 reports. The frozen Core `v0.2.0` reference is pinned to
 `3dcc2150369b735473c713cfd31edaed0d92d289`, and the upstream TypeScript and
@@ -19,7 +22,7 @@ ABIs remain unimplemented and fail closed.
   23 invalid documents from the frozen corpus.
 - The pinned reference validator classifies all 11 frozen report fixtures and
   validates reports from successful and deliberately failing Portafilter runs.
-- The [paired execution fixtures](../conformance/valid/core/) exercise
+- The [paired execution fixtures](https://github.com/bradwestness/portafilter/tree/main/conformance/valid/core) exercise
   multiple exports, scalar interfaces and bindings, UTF-16 string proofs,
   exhaustive state machines, interaction sequences, portable scalar examples,
   virtual HTTP request and response bytes, portable integer and byte calls,
@@ -56,7 +59,7 @@ production and deterministic scenarios. The HTTP fixture checks request body
 bytes and the text-decoding behavior of a malformed response. The portable
 fixtures separately exercise cross-module byte preconditions, positive and
 absent optional returns, and a failing simulation with the highest valid seed.
-[Hacker News case study](../examples/hacker-news/README.md)
+[Hacker News case study](https://github.com/bradwestness/portafilter/blob/main/examples/hacker-news/README.md)
 
 Five issues were submitted to VerifiedMark for review.
 
