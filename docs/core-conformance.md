@@ -1,14 +1,14 @@
 # VerifiedMark 0.3 conformance
 
-Portafilter `v0.4.0`
+Portafilter `v0.5.0`
 ([JSR `@bradwestness/portafilter`](https://jsr.io/@bradwestness/portafilter))
-targets frozen [VerifiedMark Core 0.3](https://github.com/bradwestness/verifiedmark/blob/v0.3.0/SPEC.md) (`verifiedmark-core/0.3`)
-with the frozen [TypeScript profile](typescript-profile) (`verifiedmark-ts/0.2`,
-[upstream spec](https://github.com/bradwestness/verifiedmark/blob/v0.3.0/profiles/typescript.md))
-and emits [`verifiedmark-report/0.3`](https://verifiedmark.westness.cc/schemas/verify-report.v0.3.schema.json)
-reports with per-subject `evidence[]`. The upstream VerifiedMark `v0.3.0`
+targets frozen [VerifiedMark Core 0.4](https://github.com/bradwestness/verifiedmark/blob/v0.4.0/SPEC.md) (`verifiedmark-core/0.4`)
+with the frozen [TypeScript profile](typescript-profile) (`verifiedmark-ts/0.3`,
+[upstream spec](https://github.com/bradwestness/verifiedmark/blob/v0.4.0/profiles/typescript.md))
+and emits [`verifiedmark-report/0.4`](https://verifiedmark.westness.cc/schemas/verify-report.v0.3.schema.json)
+reports with per-subject `evidence[]`. The upstream VerifiedMark `v0.4.0`
 reference and profile corpus are pinned to
-`ba12cc5e6ac998ab6c8b5eb27753b5fff56a3025` (`v0.3.0`). Execution conformance
+`e2b7189c6ac998ab6c8b5eb27753b5fff56a3025` (`v0.4.0`). Execution conformance
 remains partial, as reported in `extensions.core_conformance`: arbitrary
 general collections beyond bounded integer arrays and bytes, structured
 state/event payloads, optional `coverage`/`mutation` gates, and additional
@@ -25,11 +25,11 @@ executable foreign ABIs remain unimplemented and fail closed.
   exhaustive state machines, interaction sequences, portable scalar examples,
   virtual HTTP request and response bytes, portable integer and byte calls,
   immutable and optional record invariants, and seeded stateful host operations.
-- CI runs all 8/8 [upstream TypeScript and checked JavaScript verdicts](https://github.com/bradwestness/verifiedmark/blob/v0.3.0/conformance/typescript-verdicts.json) from frozen VerifiedMark `v0.3.0` (`ba12cc5e`, `verifiedmark-ts/0.2` on `verifiedmark-core/0.3`) and validates the emitted `verifiedmark-report/0.3` reports with the pinned reference. CI also runs the shared proof, examples, counterexample (`default`, `--wide`), and Core `0.3` (`--probe-03`) checks for both TypeScript and checked JavaScript.
+- CI runs all 8/8 [upstream TypeScript and checked JavaScript verdicts](https://github.com/bradwestness/verifiedmark/blob/v0.4.0/conformance/typescript-verdicts.json) from frozen VerifiedMark `v0.4.0` (`e2b7189c`, `verifiedmark-ts/0.3` on `verifiedmark-core/0.4`) and validates the emitted `verifiedmark-report/0.4` reports with the pinned reference. CI also runs the shared proof, examples, counterexample (`default`, `--wide`), and Core `0.4` (`--probe-03`) checks for both TypeScript and checked JavaScript.
 
 Run `deno task ci` for the structural and executable checks.
 Run `deno task conformance:reports ../verifiedmark` with Git, Python 3, and a
-neighboring VerifiedMark checkout containing the `v0.3.0` tag (`ba12cc5e`). The
+neighboring VerifiedMark checkout containing the `v0.3.0` tag (`e2b7189c`). The
 report check runs the reference code from the pinned tag and verifies all 8/8
 upstream profile verdicts in the same audit.
 

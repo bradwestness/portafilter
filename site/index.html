@@ -5,14 +5,14 @@
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>Portafilter · VerifiedMark for TypeScript and JavaScript</title>
     <meta name="description"
-      content="Write VerifiedMark (*.ts.v.md, *.js.v.md) specs for frozen verifiedmark-ts/0.2, prove TypeScript and checked JavaScript contracts with Z3, and run deterministic scenarios with Deno.">
+      content="Write VerifiedMark (*.ts.v.md, *.js.v.md) specs for frozen verifiedmark-ts/0.3, prove TypeScript and checked JavaScript contracts with Z3, and run deterministic scenarios with Deno.">
     <meta name="author" content="Brad Westness">
     <meta name="theme-color" content="#f6edde">
     <meta property="og:site_name" content="Portafilter">
     <meta property="og:title"
       content="Portafilter · VerifiedMark for TypeScript and JavaScript">
     <meta property="og:description"
-      content="Executable VerifiedMark (verifiedmark-ts/0.2) specs, Z3 formal proofs, and deterministic Deno scenarios for TypeScript and checked JavaScript.">
+      content="Executable VerifiedMark (verifiedmark-ts/0.3) specs, Z3 formal proofs, and deterministic Deno scenarios for TypeScript and checked JavaScript.">
     <meta property="og:type" content="website">
     <meta property="og:url" content="https://portafilter.westness.cc/">
     <meta property="og:image"
@@ -29,7 +29,7 @@
       "@context": "https://schema.org",
       "@type": "SoftwareSourceCode",
       "name": "Portafilter",
-      "version": "0.4.0",
+      "version": "0.5.0",
       "url": "https://portafilter.westness.cc/",
       "codeRepository": "https://github.com/bradwestness/portafilter",
       "programmingLanguage": ["TypeScript", "JavaScript"],
@@ -49,7 +49,7 @@
       <a class="wordmark" href="./" aria-label="Portafilter home">
         <img width="36" height="36" src="./assets/mark.svg" alt="">
         <span>Portafilter</span>
-        <span class="edition-tag">v0.4.0</span>
+        <span class="edition-tag">v0.5.0</span>
       </a>
       <nav aria-label="Main">
         <a href="#example">Spec vs. Code</a>
@@ -72,7 +72,7 @@
         <div class="hero-copy">
           <p class="section-label">
             VerifiedMark for TypeScript &amp; JavaScript ·
-            <a href="https://github.com/bradwestness/verifiedmark/blob/main/profiles/typescript.md">verifiedmark-ts/0.2</a>
+            <a href="https://github.com/bradwestness/verifiedmark/blob/main/profiles/typescript.md">verifiedmark-ts/0.3</a>
           </p>
           <h1 id="title">Code, <em>by the spec.</em></h1>
           <p class="lede">
@@ -81,7 +81,7 @@
           <div class="install-bar">
             <span class="install-prompt" aria-hidden="true">$</span>
             <code
-              id="install-cmd">deno run -A jsr:@bradwestness/portafilter@0.4.0/cli verify</code>
+              id="install-cmd">deno run -A jsr:@bradwestness/portafilter@0.5.0/cli verify</code>
             <button id="copy-install" class="copy-btn" type="button"
               aria-label="Copy JSR verify command"
               title="Copy JSR verify command">
@@ -123,14 +123,14 @@
         <div class="spec-cell">
           <dt>Frozen Profile</dt>
           <dd>
-            <a href="https://github.com/bradwestness/verifiedmark/blob/main/profiles/typescript.md"><code>verifiedmark-ts/0.2</code></a>
-            (Core 0.3)
+            <a href="https://github.com/bradwestness/verifiedmark/blob/main/profiles/typescript.md"><code>verifiedmark-ts/0.3</code></a>
+            (Core 0.4)
           </dd>
         </div>
         <div class="spec-cell">
           <dt>Latest Release</dt>
           <dd>
-            <a href="https://github.com/bradwestness/portafilter/releases/tag/v0.4.0"><code>v0.4.0</code></a>
+            <a href="https://github.com/bradwestness/portafilter/releases/tag/v0.5.0"><code>v0.5.0</code></a>
             · <a href="https://jsr.io/@bradwestness/portafilter">JSR</a>
           </dd>
         </div>
@@ -242,11 +242,11 @@
       <section id="menu" class="menu" aria-labelledby="menu-title">
         <div class="section-heading">
           <div>
-            <p class="section-label">Frozen profile · verifiedmark-ts/0.2</p>
+            <p class="section-label">Frozen profile · verifiedmark-ts/0.3</p>
             <h2 id="menu-title">Profile highlights</h2>
           </div>
           <p>
-            Read the canonical <a href="https://github.com/bradwestness/verifiedmark/blob/main/profiles/typescript.md"><code>verifiedmark-ts/0.2</code> spec</a> and <a href="https://github.com/bradwestness/portafilter/blob/main/docs/core-conformance.md">Core 0.3 conformance matrix</a>.
+            Read the canonical <a href="https://github.com/bradwestness/verifiedmark/blob/main/profiles/typescript.md"><code>verifiedmark-ts/0.3</code> spec</a> and <a href="https://github.com/bradwestness/portafilter/blob/main/docs/core-conformance.md">Core 0.4 conformance matrix</a>.
           </p>
         </div>
         <dl class="menu-list">
@@ -342,7 +342,7 @@
               </svg>
               <span>Executable <code>.wasm</code> federation receipts</span>
             </dt>
-            <dd>Refine interfaces via <code>## Implements</code> and <code>## Bindings</code>, emit <code>sha256:</code> digests and per-subject <code>evidence[]</code> in <code>verifiedmark-report/0.3</code> JSON, and link foreign specs using trusted SHA-256 or BLAKE3 receipts bound to exact <code>.wasm</code> artifacts.</dd>
+            <dd>Refine interfaces via <code>## Implements</code> and <code>## Bindings</code>, emit <code>sha256:</code> digests and per-subject <code>evidence[]</code> in <code>verifiedmark-report/0.4</code> JSON, and link foreign specs using trusted SHA-256 or BLAKE3 receipts bound to exact <code>.wasm</code> artifacts.</dd>
             <dd class="menu-method" aria-hidden="true">Wasm ABI</dd>
           </div>
         </dl>
@@ -367,7 +367,7 @@
           </div>
         </div>
         <pre><code><span class="tok-cm"># Run directly from JSR without cloning</span>
-deno run -A jsr:@bradwestness/portafilter@0.4.0/cli verify ./src
+deno run -A jsr:@bradwestness/portafilter@0.5.0/cli verify ./src
 
 <span class="tok-cm"># Or install the global CLI from JSR</span>
 deno install --global --name portafilter \
@@ -382,7 +382,7 @@ deno add jsr:@bradwestness/portafilter</code></pre>
 
     <footer class="footer wrap">
       <p>
-        Portafilter <code>v0.4.0</code> · Frozen <a href="https://github.com/bradwestness/verifiedmark/blob/main/profiles/typescript.md"><code>verifiedmark-ts/0.2</code></a> on VerifiedMark Core 0.3.
+        Portafilter <code>v0.5.0</code> · Frozen <a href="https://github.com/bradwestness/verifiedmark/blob/main/profiles/typescript.md"><code>verifiedmark-ts/0.3</code></a> on VerifiedMark Core 0.4.
       </p>
       <div>
         <a href="https://jsr.io/@bradwestness/portafilter">JSR</a>
