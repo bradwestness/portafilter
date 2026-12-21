@@ -88,13 +88,6 @@ function validateDocument(document: SpecDocument, dependency: boolean): void {
 }
 
 function checkIntegerCapabilities(document: SpecDocument): void {
-  const first = document.functions[0];
-  if (first?.permissions.some((capability) => capability !== "alloc")) {
-    throw new VerificationError(
-      "capabilities",
-      "Integer and byte functions support pure or alloc permissions.",
-    );
-  }
   for (const fn of document.functions) {
     for (const sim of fn.integers?.simulations ?? []) {
       for (const fixture of sim.fixtures) {
@@ -105,6 +98,15 @@ function checkIntegerCapabilities(document: SpecDocument): void {
             `Virtual host use requires the ${required} capability.`,
           );
         }
+      }
+    }
+    for (const scenario of fn.integers?.scenarios ?? []) {
+      if (scenario.usesIo && !fn.permissions.includes("io")) {
+        throw new VerificationError(
+          "capabilities",
+          "Scenario stdio clauses require the io capability.",
+          scenario.line,
+        );
       }
     }
   }

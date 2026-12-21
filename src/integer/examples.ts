@@ -49,7 +49,14 @@ export function integerExamples(
   const required = signature.returns === "void"
     ? parameters
     : [...parameters, "returns"];
-  const allowed = new Set([...parameters, "returns", "seed", "stdout"]);
+  const allowed = new Set([
+    ...parameters,
+    "returns",
+    "seed",
+    "stdin",
+    "stdout",
+    "stderr",
+  ]);
   if (
     !separator || !rows.length || new Set(columns).size !== columns.length ||
     required.some((name) => !columns.includes(name)) ||
@@ -153,6 +160,9 @@ function example(
   }
   if (columns.includes("stdout") && !['""', "''"].includes(at("stdout"))) {
     fail(row.line, "Pure integer examples support empty stdout.");
+  }
+  if (columns.includes("stderr") && !['""', "''"].includes(at("stderr"))) {
+    fail(row.line, "Pure integer examples support empty stderr.");
   }
   return {
     line: row.line,

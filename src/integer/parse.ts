@@ -5,6 +5,7 @@ import {
   parseByteValue,
 } from "./examples.ts";
 import { parseIntegerFuzz } from "./fuzz.ts";
+import { parseIntegerScenario } from "./scenario.ts";
 import { parseIntegerSequence } from "./sequence.ts";
 import { parseIntegerSimulation } from "./simulate.ts";
 import { VerificationError } from "../model.ts";
@@ -285,6 +286,42 @@ export function integerConstants(
   return result;
 }
 
+function parseIntegerSubsection(
+  plan: IntegerSpec,
+  heading: SourceLine,
+  lines: SourceLine[],
+  signature: Signature,
+  declared: Map<string, Expression>,
+  source: readonly string[],
+): void {
+  const parse = (value: string, line: number, scope: ReadonlySet<string>) =>
+    new Parser(value, line, scope, declared).finish();
+  if (heading.text.startsWith("#### Case: ")) {
+    plan.examples.push(
+      integerCase(lines, heading, signature, declared, source),
+    );
+  } else if (heading.text.startsWith("#### Simulate ")) {
+    plan.simulations.push(
+      parseIntegerSimulation(heading, lines, signature, declared, parse),
+    );
+  } else if (/^#### Sequence(?:: .+)?$/.test(heading.text)) {
+    (plan.sequences ??= []).push(parseIntegerSequence(heading, lines));
+  } else if (heading.text.startsWith("#### Scenario: ")) {
+    (plan.scenarios ??= []).push(
+      parseIntegerScenario(heading, lines, signature, declared),
+    );
+  } else if (heading.text.startsWith("#### Fuzz ")) {
+    plan.fuzz.push(
+      parseIntegerFuzz(heading, lines, signature, parse, declared),
+    );
+  } else {
+    fail(
+      heading.line,
+      "Unsupported executable subsection for an integer function.",
+    );
+  }
+}
+
 export function integerBody(
   body: SourceLine[],
   signature: Signature,
@@ -339,46 +376,16 @@ export function integerBody(
         "####",
       )
     ) {
-      if (!heading) continue;
-      if (heading.text.startsWith("#### Case: ")) {
-        plan.examples.push(
-          integerCase(lines, heading, signature, declared, source),
-        );
-        continue;
-      }
-      if (heading.text.startsWith("#### Simulate ")) {
-        plan.simulations.push(
-          parseIntegerSimulation(
-            heading,
-            lines,
-            signature,
-            declared,
-            (value, line, scope) =>
-              new Parser(value, line, scope, declared).finish(),
-          ),
-        );
-        continue;
-      }
-      if (/^#### Sequence(?:: .+)?$/.test(heading.text)) {
-        (plan.sequences ??= []).push(parseIntegerSequence(heading, lines));
-        continue;
-      }
-      if (!heading.text.startsWith("#### Fuzz ")) {
-        fail(
-          heading.line,
-          "Unsupported executable subsection for an integer function.",
-        );
-      }
-      plan.fuzz.push(
-        parseIntegerFuzz(
+      if (heading) {
+        parseIntegerSubsection(
+          plan,
           heading,
           lines,
           signature,
-          (value, line, scope) =>
-            new Parser(value, line, scope, declared).finish(),
           declared,
-        ),
-      );
+          source,
+        );
+      }
     }
   }
   return plan;

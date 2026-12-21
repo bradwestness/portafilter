@@ -1,6 +1,7 @@
 import { VerificationError } from "../model.ts";
 import {
   type SimulateCheckState,
+  validateCaseBullet,
   validateFuzzOneRun,
   validateScenarioThen,
   validateSequenceParticipants,
@@ -120,17 +121,20 @@ function scenarioHeader(line: Line): void {
 function checkBehaviorBodyLine(
   line: Line,
   sub: Line | undefined,
-  hasSignature: boolean,
+  currentFn: CoreDocument["functions"][number] | undefined,
   sim: SimulateCheckState,
+  caseKeys: Set<string>,
 ): void {
   if (/^- (Given|When|Returns|Then)\b/.test(line.text) && !sub) {
-    if (!hasSignature) bad(line, "Expected a function before its contract.");
+    if (!currentFn) bad(line, "Expected a function before its contract.");
     contract(line);
   } else if (
     !sub && line.text.startsWith("- ") &&
     !/^- Param `[A-Za-z_][\w]*`: .+$/.test(line.text)
   ) {
     bad(line, "Unknown function directive.");
+  } else if (sub?.text.startsWith("#### Case: ")) {
+    validateCaseBullet(line, currentFn?.parameters ?? [], caseKeys);
   } else if (sub?.text.startsWith("#### Simulate")) {
     validateSimulateBullet(line, sim);
   } else if (
@@ -152,6 +156,7 @@ function behavior(
     seenBody: false,
     properties: 0,
   };
+  let caseKeys = new Set<string>();
   let seqLines: Line[] = [];
   let fence: string | undefined;
 
@@ -192,8 +197,9 @@ function behavior(
       if (line.text.startsWith("#### Fuzz")) fuzzHeaders.push(line);
       sub = line;
       sim = { bindings: new Set(), seenBody: false, properties: 0 };
+      caseKeys = new Set();
     } else {
-      checkBehaviorBodyLine(line, sub, signatures.length > 0, sim);
+      checkBehaviorBodyLine(line, sub, signatures.at(-1), sim, caseKeys);
     }
   }
   finish();

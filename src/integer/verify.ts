@@ -10,6 +10,7 @@ import {
 } from "./arrays.ts";
 import { type BytesValue, byteWitness, isBytes } from "./bytes.ts";
 import { checkFuzzInputs, checkIntegerFuzz, fuzzRuns } from "./fuzz.ts";
+import { checkIntegerScenarios } from "./scenario.ts";
 import { checkIntegerSequences } from "./sequence.ts";
 import { checkIntegerSimulations } from "./simulate.ts";
 import { equals, executeRunner, prepareRunner } from "../examples.ts";
@@ -200,6 +201,9 @@ async function runConcrete(
   );
   report.examples += examples.examples;
   if (examples.failure) return examples.failure;
+
+  const scenario = await checkIntegerScenarios(temp, index, unit);
+  if (scenario.failure) return scenario.failure;
 
   const runs = fuzzRuns(spec.integers?.fuzz ?? []);
   if (!runs.length) return;
@@ -409,7 +413,7 @@ async function checkExamples(
   return { examples: examples.length };
 }
 
-async function executeInputs(
+export async function executeInputs(
   temp: string,
   name: string,
   spec: Spec,

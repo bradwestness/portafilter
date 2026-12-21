@@ -37,8 +37,8 @@ import { checkSequences } from "./sequence.ts";
 import { collectSpecs, modulePaths } from "./workspace.ts";
 
 export interface VerificationReport {
-  schema_version: "verifiedmark-report/0.3";
-  profile: "verifiedmark-ts/0.2";
+  schema_version: "verifiedmark-report/0.4";
+  profile: "verifiedmark-ts/0.3";
   tool: { name: "portafilter"; version: string };
   passed: boolean;
   stage: Diagnostic["stage"] | "ok";
@@ -54,7 +54,7 @@ export interface VerificationReport {
   digests?: Record<string, string>;
   evidence?: VerificationEvidence[];
   extensions: {
-    core_baseline: "verifiedmark-core/0.3";
+    core_baseline: "verifiedmark-core/0.4";
     core_conformance: "partial";
     scenarios_checked?: number;
     sequences_checked?: number;
@@ -408,15 +408,15 @@ export async function verify(
   options: VerificationOptions = {},
 ): Promise<VerificationReport> {
   const report: VerificationReport = {
-    schema_version: "verifiedmark-report/0.3",
-    profile: "verifiedmark-ts/0.2",
+    schema_version: "verifiedmark-report/0.4",
+    profile: "verifiedmark-ts/0.3",
     tool: { name: "portafilter", version },
     passed: true,
     stage: "ok",
     summary: { specs_checked: 0, proofs_proved: 0, examples_checked: 0 },
     diagnostics: [],
     extensions: {
-      core_baseline: "verifiedmark-core/0.3",
+      core_baseline: "verifiedmark-core/0.4",
       core_conformance: "partial",
     },
   };
