@@ -1,6 +1,6 @@
 import { verify } from "../mod.ts";
 
-const pin = "ba12cc5e6ac998ab6c8b5eb27753b5fff56a3025";
+const pin = "e5325fecce517a57f6c06cfe5c58929f7e06dcda";
 const root = Deno.cwd();
 const checkout = Deno.args[0] ?? "../verifiedmark";
 const profileCheckout = Deno.args[1] ?? checkout;
@@ -47,11 +47,11 @@ async function checkProfileVerdicts(checkoutDir: string): Promise<void> {
   } = JSON.parse(await Deno.readTextFile(`${corpus}/typescript-verdicts.json`));
   const cases = Object.entries(manifest.fixtures);
   if (
-    manifest.profile !== "verifiedmark-ts/0.2" ||
-    manifest.core !== "verifiedmark-core/0.3" || !cases.length
+    manifest.profile !== "verifiedmark-ts/0.3" ||
+    manifest.core !== "verifiedmark-core/0.4" || !cases.length
   ) {
     throw new Error(
-      "Expected a populated upstream TypeScript v0.2 / Core 0.3 verdict manifest.",
+      "Expected a populated upstream TypeScript v0.3 / Core 0.4 verdict manifest.",
     );
   }
   for (const [index, [spec, expected]] of cases.entries()) {

@@ -88,6 +88,55 @@ const FAILS_WITH =
   /^fails\s+with\s+(?:"((?:[^"\\]|\\.)+)"|'((?:[^'\\]|\\.)+)')$/;
 const HTTP_COUNT =
   /^http\s+(?:GET|POST|PUT|PATCH|DELETE|HEAD|OPTIONS)\s+(?:"(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*')\s+was\s+called\s+(\d+)\s+times(?:\s+in\s+last\s+call)?$/;
+const PROC_COUNT =
+  /^proc\s+(?:"(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*')(?:\s+\[.*\])?\s+was\s+called\s+(\d+)\s+times(?:\s+in\s+last\s+call)?$/;
+const HTTP_RESP_STATUS = /^http\s+response\s+status\s*==\s*(\d{3})$/;
+const FIELD_PATH = /^[A-Za-z_][\w]*(?:\.[A-Za-z_][\w]*)*$/;
+
+export function validateCaseBullet(
+  line: Line,
+  parameters: readonly string[],
+  seenKeys: Set<string>,
+): void {
+  if (!line.text.startsWith("- ")) return;
+  const [prefix, key, rest] = inline(line);
+  if (prefix !== "- " || !key || !rest?.startsWith(":")) return;
+  const trimmed = key.trim();
+  if (trimmed === "returns") {
+    if ([...seenKeys].some((k) => k.startsWith("returns."))) {
+      bad(line, "Cannot mix returns and returns.<field> in the same Case.");
+    }
+  } else if (trimmed.startsWith("returns.")) {
+    if (seenKeys.has("returns")) {
+      bad(line, "Cannot mix returns and returns.<field> in the same Case.");
+    }
+    if (!FIELD_PATH.test(trimmed.slice(8))) {
+      bad(line, `Invalid Case field path ${trimmed}.`);
+    }
+  } else if (trimmed.startsWith("after ")) {
+    const target = trimmed.slice(6).trim();
+    if (!FIELD_PATH.test(target)) {
+      bad(line, `Invalid post-call target ${trimmed}.`);
+    }
+    const param = target.split(".")[0] ?? "";
+    if (!parameters.includes(param)) {
+      bad(line, `Unknown parameter ${param} in Case binding ${trimmed}.`);
+    }
+  }
+  seenKeys.add(trimmed);
+}
+
+function validateCount(
+  line: Line,
+  trimmed: string,
+  pattern: RegExp,
+  label: string,
+): void {
+  const match = pattern.exec(trimmed);
+  if (!match?.[1] || !Number.isSafeInteger(Number(match[1]))) {
+    bad(line, `Scenario ${label} call count must be a non-negative integer.`);
+  }
+}
 
 export function validateScenarioThen(line: Line): void {
   const [prefix, expr, suffix, ...extra] = inline(line);
@@ -102,11 +151,18 @@ export function validateScenarioThen(line: Line): void {
     }
     return;
   }
-  if (trimmed.startsWith("http ") && /\btimes\b/.test(trimmed)) {
-    const match = HTTP_COUNT.exec(trimmed);
-    if (!match?.[1] || !Number.isSafeInteger(Number(match[1]))) {
-      bad(line, "Scenario HTTP call count must be a non-negative integer.");
+  if (trimmed.startsWith("http response status")) {
+    const match = HTTP_RESP_STATUS.exec(trimmed);
+    const code = match?.[1] ? Number(match[1]) : 0;
+    if (code < 100 || code > 599) {
+      bad(line, "Scenario HTTP response status must be an integer 100..599.");
     }
+    return;
+  }
+  if (trimmed.startsWith("proc ") && /\btimes\b/.test(trimmed)) {
+    validateCount(line, trimmed, PROC_COUNT, "proc");
+  } else if (trimmed.startsWith("http ") && /\btimes\b/.test(trimmed)) {
+    validateCount(line, trimmed, HTTP_COUNT, "HTTP");
   }
 }
 

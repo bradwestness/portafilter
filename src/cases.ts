@@ -102,16 +102,39 @@ export function namedCase<T>(
       return parseError(line, "Expected a unique named case value.");
     }
     const inline = [rest.slice(1), ...extra].join(TICK).trim();
-    if (inline) values.set(name, inlineCell(name, inline, line));
-    else {
+    const isMeta = ["seed", "stdin", "stdout", "stderr"].includes(name);
+    if (inline) {
+      if (isMeta) {
+        const raw = inline.startsWith(TICK) && inline.endsWith(TICK)
+          ? inline.slice(1, -1)
+          : inline;
+        if (
+          (name === "stdout" || name === "stderr") &&
+          !['""', "''", 'b""', "b''"].includes(raw)
+        ) {
+          parseError(line, `Pure examples support only empty ${name}.`);
+        }
+        values.set(name, undefined as unknown as T);
+      } else values.set(name, inlineCell(name, inline, line));
+    } else {
       const block = textBlock(lines, index + 1, source);
-      values.set(name, fencedCell(name, block.value, line));
+      if (isMeta) {
+        if ((name === "stdout" || name === "stderr") && block.value !== "") {
+          parseError(line, `Pure examples support only empty ${name}.`);
+        }
+        values.set(name, undefined as unknown as T);
+      } else values.set(name, fencedCell(name, block.value, line));
       index = block.next;
     }
   }
   const names = signature.parameters.map(({ name }) => name);
+  const metadata = new Set(["seed", "stdin", "stdout", "stderr"]);
   const expected = values.get("returns");
-  if (expected === undefined || values.size !== names.length + 1) {
+  const known = new Set([...names, "returns", ...metadata]);
+  if (
+    expected === undefined ||
+    [...values.keys()].some((key) => !known.has(key))
+  ) {
     return parseError(heading, "Expected case arguments and returns.");
   }
   const args = names.map((name) => {

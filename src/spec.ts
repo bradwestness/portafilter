@@ -57,7 +57,14 @@ function parseExamples(
     ? parameters
     : [...parameters, "returns"];
   const cells = tableCells(header);
-  const allowed = new Set([...parameters, "returns", "stdout", "seed"]);
+  const allowed = new Set([
+    ...parameters,
+    "returns",
+    "stdin",
+    "stdout",
+    "stderr",
+    "seed",
+  ]);
   if (
     new Set(cells).size !== cells.length ||
     required.some((name) => !cells.includes(name)) ||
@@ -88,9 +95,15 @@ function parseExampleRow(
   const cells = new Map(
     columns.map((name, index) => [name, values[index] ?? ""]),
   );
+  const stdin = cells.get("stdin");
+  if (stdin !== undefined) parseInput(stdin, row.line, constants);
   const stdout = cells.get("stdout");
   if (stdout !== undefined && parseInput(stdout, row.line, constants) !== "") {
     error(row, "Pure examples support only empty stdout.");
+  }
+  const stderr = cells.get("stderr");
+  if (stderr !== undefined && parseInput(stderr, row.line, constants) !== "") {
+    error(row, "Pure examples support only empty stderr.");
   }
   const rawSeed = cells.get("seed");
   const seed = rawSeed === undefined

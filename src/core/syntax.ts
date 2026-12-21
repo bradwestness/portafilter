@@ -19,6 +19,7 @@ const kinds = new Set<string>([
   "http",
   "db",
   "net",
+  "proc",
 ]);
 const stages = new Set<string>(canonicalStages);
 

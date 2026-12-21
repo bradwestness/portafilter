@@ -142,6 +142,23 @@ export interface IntegerSequence {
   calls: IntegerSequenceCall[];
 }
 
+export type IntegerScenarioStep =
+  | { kind: "invoke"; line: number; args: IntegerCell[] }
+  | { kind: "returns"; line: number; expected: IntegerCell }
+  | {
+    kind: "stdout" | "stderr";
+    line: number;
+    mode: "equals" | "contains";
+    expected: string;
+  };
+
+export interface IntegerScenario {
+  line: number;
+  title: string;
+  usesIo: boolean;
+  steps: IntegerScenarioStep[];
+}
+
 export interface IntegerSpec {
   requires: { line: number; condition: Expression }[];
   ensures: { line: number; when?: Expression; condition: Expression }[];
@@ -149,6 +166,7 @@ export interface IntegerSpec {
   fuzz: IntegerFuzz[];
   simulations: IntegerSimulation[];
   sequences?: IntegerSequence[];
+  scenarios?: IntegerScenario[];
 }
 
 export function binary(

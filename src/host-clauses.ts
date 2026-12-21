@@ -51,6 +51,9 @@ export function storageFixture(
   input: string,
   line: SourceLine,
 ): Fixture | undefined {
+  if (input.startsWith("stdin = ")) {
+    return { kind: "stdin", value: text(input.slice(8), line) };
+  }
   const store = storage(input, line);
   if (!store) return;
   const { capability, name, tail } = store;
@@ -72,13 +75,13 @@ export function stateAssertion(
   input: string,
   line: SourceLine,
 ): ScenarioStep | undefined {
-  const out = /^stdout (==|contains) (.+)$/.exec(input);
-  if (out?.[1] && out[2]) {
+  const out = /^(stdout|stderr) (==|contains) (.+)$/.exec(input);
+  if (out?.[1] && out[2] && out[3]) {
     return {
-      kind: "stdout",
+      kind: out[1] as "stdout" | "stderr",
       line: line.line,
-      contains: out[1] === "contains",
-      expected: text(out[2], line),
+      contains: out[2] === "contains",
+      expected: text(out[3], line),
     };
   }
   const store = storage(input, line);

@@ -20,7 +20,8 @@ export type Capability =
   | "rng"
   | "fs"
   | "db"
-  | "net";
+  | "net"
+  | "proc";
 export type Reference = { kind: "input"; name: string } | {
   kind: "result";
   field?: string;
@@ -118,7 +119,8 @@ export type Fixture =
     capability: "db" | "fs";
     key: string;
     value: string | null;
-  };
+  }
+  | { kind: "stdin"; value: string };
 
 export type ScenarioStep =
   | { kind: "fixture"; line: number; fixture: Fixture }
@@ -128,6 +130,7 @@ export type ScenarioStep =
   | { kind: "contains"; line: number; expected: string }
   | { kind: "failsWith"; line: number; fault: string }
   | { kind: "stdout"; line: number; contains: boolean; expected: string }
+  | { kind: "stderr"; line: number; contains: boolean; expected: string }
   | {
     kind: "store";
     line: number;
@@ -354,8 +357,8 @@ export interface ArtifactBinding {
 export interface VerificationEvidence {
   spec: string;
   spec_digest: string;
-  core: "verifiedmark-core/0.3";
-  profile: "verifiedmark-ts/0.2";
+  core: "verifiedmark-core/0.4";
+  profile: "verifiedmark-ts/0.3";
   effective_policy: EffectivePolicy;
   checked_inputs: Record<string, string>;
   artifact?: ArtifactBinding;

@@ -4,7 +4,7 @@ import type { VirtualRun } from "./simulation.ts";
 
 const types = [
   "type HttpFixture = { kind: 'response'; method: string; url: string; status: number; body: string | number[] } | { kind: 'timeout'; method: string; url: string };",
-  "type Fixture = HttpFixture | { kind: 'store'; capability: 'db' | 'fs'; key: string; value: string | null };",
+  "type Fixture = HttpFixture | { kind: 'store'; capability: 'db' | 'fs'; key: string; value: string | null } | { kind: 'stdin'; value: string };",
   "type Step = { kind: 'invoke'; args: (string | number | boolean)[] } | { kind: 'advance'; milliseconds: number } | { kind: 'fixture'; fixture: Fixture } | { kind: 'assert' };",
   "const cases: { fixtures: Fixture[]; clock: number; seed: string; steps: Step[] }[] = ",
 ];
@@ -21,14 +21,17 @@ const virtualHostBody = `
   const steps = [];
   let value: unknown;
   let clock = scenario.clock;
+  let stdin = "";
   let stdout = "";
+  let stderr = "";
   let seed = BigInt(scenario.seed);
   function failInfra(message: string): never {
     infraError ??= "Error: " + message;
     throw new HarnessError(message);
   }
   for (const fixture of scenario.fixtures) {
-    if (fixture.kind !== "store") queue.push(fixture);
+    if (fixture.kind === "stdin") stdin = fixture.value;
+    else if (fixture.kind !== "store") queue.push(fixture);
     else if (fixture.value !== null) state[fixture.capability].set(fixture.key, fixture.value);
   }
   const request = async (input: string | URL | Request, init?: RequestInit): Promise<Response> => {
@@ -80,7 +83,9 @@ const virtualHostBody = `
     fsRead: (key: string) => read("fs", path(key)),
     fsWrite: (key: string, value: string) => write("fs", path(key), text(value)),
     fsDelete: (key: string) => write("fs", path(key), null),
+    readStdin: () => stdin,
     write: (value: string) => { resources.stdoutWrites++; stdout += text(value); },
+    writeStderr: (value: string) => { stderr += text(value); },
     random: () => {
       resources.rng++;
       seed = BigInt.asUintN(64, seed * 6364136223846793005n + 1442695040888963407n);
@@ -104,7 +109,7 @@ const virtualHostBody = `
     return { message: String(error), raw: String(error) };
   };
   const observed = () => ({
-    value, stdout, clock, hasInvoked, calls: [...calls], lastCalls: [...lastCalls],
+    value, stdout, stderr, clock, hasInvoked, calls: [...calls], lastCalls: [...lastCalls],
     resources: { ...resources },
     storage: { db: Object.fromEntries(state.db), fs: Object.fromEntries(state.fs) },
   });
@@ -116,12 +121,14 @@ for (const scenario of cases) {${virtualHostBody}
   for (const step of scenario.steps) {
     try {
       if (step.kind === "fixture") {
-        if (step.fixture.kind !== "store") queue.push(step.fixture);
+        if (step.fixture.kind === "stdin") stdin = step.fixture.value;
+        else if (step.fixture.kind !== "store") queue.push(step.fixture);
       } else if (step.kind === "advance") {
         clock += step.milliseconds;
         if (!Number.isSafeInteger(clock)) failInfra("Virtual clock exceeds the safe integer range.");
       } else if (step.kind === "invoke") {
         stdout = "";
+        stderr = "";
         value = undefined;
         lastCalls = [];
         hasInvoked = true;

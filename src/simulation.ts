@@ -40,6 +40,7 @@ export interface StepOutcome {
   lastCalls?: { method: string; url: string; body?: number[] }[];
   hasInvoked?: boolean;
   stdout: string;
+  stderr?: string;
   storage: Record<"db" | "fs", Record<string, string>>;
   clock: number;
   error?: string;

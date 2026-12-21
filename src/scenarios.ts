@@ -186,16 +186,19 @@ function httpAssertionError(
 }
 
 function stateAssertionError(
-  step: Extract<ScenarioStep, { kind: "stdout" | "store" }>,
+  step: Extract<ScenarioStep, { kind: "stdout" | "stderr" | "store" }>,
   outcome: StepOutcome,
 ): AssertionFailure | undefined {
-  if (step.kind === "stdout") {
+  if (step.kind === "stdout" || step.kind === "stderr") {
+    const stream = step.kind === "stderr"
+      ? (outcome.stderr ?? "")
+      : outcome.stdout;
     const ok = step.contains
-      ? outcome.stdout.includes(step.expected)
-      : outcome.stdout === step.expected;
+      ? stream.includes(step.expected)
+      : stream === step.expected;
     return ok ? undefined : {
-      message: "Scenario stdout assertion failed.",
-      actual: outcome.stdout,
+      message: `Scenario ${step.kind} assertion failed.`,
+      actual: stream,
       expected: step.expected,
     };
   }
@@ -242,7 +245,9 @@ function assertionError(
         expected: step.expected,
       };
   }
-  if (step.kind === "stdout" || step.kind === "store") {
+  if (
+    step.kind === "stdout" || step.kind === "stderr" || step.kind === "store"
+  ) {
     return stateAssertionError(step, outcome);
   }
   if (step.kind === "called" || step.kind === "calledCount") {

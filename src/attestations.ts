@@ -1,13 +1,22 @@
+import {
+  depFail,
+  record,
+  selectEvidence,
+  SUPPORTED_EVIDENCE_REPORTS,
+  validateArtifactBinding,
+  validateCheckedInputs,
+  validateEvidenceIdentity,
+  validateEvidencePolicy,
+} from "./attestation-evidence.ts";
 import { matchesDigest } from "./blake3.ts";
 import { parseCore } from "./core/document.ts";
 import { importRule } from "./core/syntax.ts";
-import { enforceOverflowCeiling, overflowMode } from "./limits.ts";
-import {
-  type ArtifactBinding,
-  type Capability,
-  type OverflowMode,
-  type SpecImport,
-  VerificationError,
+import { overflowMode } from "./limits.ts";
+import type {
+  ArtifactBinding,
+  Capability,
+  OverflowMode,
+  SpecImport,
 } from "./model.ts";
 import { effectivePermissions } from "./permissions.ts";
 import type { TopologyUnit } from "./topology.ts";
@@ -25,33 +34,16 @@ export interface ForeignAttestation {
   report: unknown;
 }
 
-const CORE_ID = "verifiedmark-core/0.3";
-const REPORT_V03 = "verifiedmark-report/0.3";
 const REPORT_V02 = "verifiedmark-report/0.2";
-const WASM_ABI = /^wasm-core(?:-[a-z0-9]+)*$/;
 
 const profiles: Readonly<Record<string, string>> = {
-  rs: "verifiedmark-rust/0.3",
-  cs: "verifiedmark-dotnet/0.3",
-  wasm: "verifiedmark-wasm/0.3",
-  trn: "verifiedmark-wasm/0.3",
-  py: "verifiedmark-python/0.2",
-  go: "verifiedmark-go/0.2",
+  rs: "verifiedmark-rust/",
+  cs: "verifiedmark-dotnet/",
+  wasm: "verifiedmark-wasm/",
+  trn: "verifiedmark-wasm/",
+  py: "verifiedmark-python/",
+  go: "verifiedmark-go/",
 };
-
-const knownCaps = new Set<string>([
-  "alloc",
-  "async",
-  "http",
-  "clock",
-  "io",
-  "rng",
-  "fs",
-  "db",
-  "net",
-]);
-
-const overflowModes = new Set<string>(["unbounded", "checked", "bv"]);
 
 const portable = new Set([
   "bool",
@@ -77,22 +69,6 @@ export interface VerifiedForeign extends TopologyUnit {
   markdown: string;
   explicitOverflow: boolean;
   artifact?: ArtifactBinding;
-}
-
-function record(value: unknown): Record<string, unknown> | undefined {
-  return value && typeof value === "object" && !Array.isArray(value)
-    ? value as Record<string, unknown>
-    : undefined;
-}
-
-function depFail(message: string, line?: number): never {
-  throw new VerificationError("dependencies", message, line);
-}
-
-function isSafeRelPath(value: string): boolean {
-  return !!value && value === value.trim() && !value.startsWith("/") &&
-    !value.startsWith("\\") && !value.includes(":") &&
-    ![...value].some((ch) => ch.charCodeAt(0) < 32 || ch.charCodeAt(0) === 127);
 }
 
 export function readAttestations(value: unknown): ForeignAttestation[] {
@@ -138,7 +114,9 @@ function passingReport(value: unknown, allowV02 = false): boolean {
   const report = record(value);
   if (!report) return false;
   const ver = report.schema_version;
-  const validVersion = ver === REPORT_V03 || (allowV02 && ver === REPORT_V02);
+  const validVersion = (typeof ver === "string" &&
+    SUPPORTED_EVIDENCE_REPORTS.has(ver)) ||
+    (allowV02 && ver === REPORT_V02);
   const validStage = report.stage === undefined || report.stage === "ok";
   const validTool = report.tool === undefined || (
     typeof record(report.tool)?.name === "string" &&
@@ -178,147 +156,6 @@ async function resolveReceipt(
   );
 }
 
-function selectEvidence(
-  report: Record<string, unknown>,
-  relative: string,
-  profile: string,
-): { owner: Record<string, unknown>; entry: Record<string, unknown> } {
-  const owners = Array.isArray(report.reports)
-    ? report.reports.map(record).filter((
-      child,
-    ): child is Record<string, unknown> =>
-      child !== undefined && child.schema_version === REPORT_V03 &&
-      child.profile === profile
-    )
-    : report.profile === undefined || report.profile === profile
-    ? [report]
-    : [];
-  const matches: {
-    owner: Record<string, unknown>;
-    entry: Record<string, unknown>;
-  }[] = [];
-  for (const owner of owners) {
-    if (!Array.isArray(owner.evidence)) continue;
-    for (const raw of owner.evidence) {
-      const item = record(raw);
-      if (item?.spec === relative) matches.push({ owner, entry: item });
-    }
-  }
-  if (matches.length !== 1 || !matches[0]) {
-    depFail(
-      `Trusted report must provide unique verifiedmark-report/0.3 evidence for ${relative}.`,
-    );
-  }
-  return matches[0];
-}
-
-function validateEvidencePolicy(
-  policyRaw: unknown,
-  relative: string,
-  declaredCaps: readonly Capability[],
-  ceiling: readonly Capability[],
-  attenuated: readonly Capability[] | undefined,
-  specOverflow: OverflowMode | undefined,
-  consumerOverflow: OverflowMode,
-): OverflowMode {
-  const policy = record(policyRaw);
-  const perms = record(policy?.permissions);
-  const overflow = policy?.overflow;
-  if (
-    !policy || !perms || typeof overflow !== "string" ||
-    !overflowModes.has(overflow) || perms.mode !== "only" ||
-    !Array.isArray(perms.capabilities)
-  ) {
-    depFail(`Invalid effective_policy in evidence for ${relative}.`);
-  }
-  const evCaps: Capability[] = [];
-  for (const rawCap of perms.capabilities) {
-    if (typeof rawCap !== "string" || !rawCap) {
-      depFail(`Invalid capability in evidence for ${relative}.`);
-    }
-    if (rawCap === "pure") continue;
-    if (!knownCaps.has(rawCap)) {
-      depFail(`Unknown capability ${rawCap} in evidence for ${relative}.`);
-    }
-    const cap = rawCap as Capability;
-    if (!ceiling.includes(cap) || (attenuated && !attenuated.includes(cap))) {
-      depFail(`Foreign import ${relative} widens permissions.`);
-    }
-    evCaps.push(cap);
-  }
-  if (declaredCaps.some((cap) => !evCaps.includes(cap))) {
-    depFail(
-      `Evidence effective_policy permissions do not match ${relative}.`,
-    );
-  }
-  const mode = overflow as OverflowMode;
-  if (specOverflow !== undefined) {
-    enforceOverflowCeiling(mode, specOverflow, "dependencies");
-  }
-  enforceOverflowCeiling(mode, consumerOverflow, "dependencies");
-  return mode;
-}
-
-async function validateArtifactBinding(
-  rawArtifact: unknown,
-  specPath: string,
-  profile: string,
-  root: string,
-): Promise<ArtifactBinding | undefined> {
-  if (rawArtifact === undefined) return undefined;
-  const item = record(rawArtifact);
-  if (
-    !item || typeof item.path !== "string" || !isSafeRelPath(item.path) ||
-    typeof item.digest !== "string" || typeof item.abi !== "string" || !item.abi
-  ) {
-    depFail(`Invalid artifact binding in evidence for ${specPath}.`);
-  }
-  if (profile === "verifiedmark-wasm/0.3" && !WASM_ABI.test(item.abi)) {
-    depFail(`Unsupported WebAssembly artifact ABI ${item.abi}.`);
-  }
-  const fullPath = resolveWorkspacePath(root, item.path, root);
-  if (
-    specPath.endsWith(".wasm.v.md") &&
-    fullPath !== modulePaths(specPath).artifact
-  ) {
-    depFail(`Evidence artifact path ${item.path} does not match ${specPath}.`);
-  }
-  if (!await regularPath(fullPath)) {
-    depFail(`Missing regular attested artifact at ${item.path}.`);
-  }
-  const artifactBytes = await Deno.readFile(fullPath);
-  if (!await matchesDigest(artifactBytes, item.digest)) {
-    depFail(`Trusted artifact digest does not match ${item.path}.`);
-  }
-  return { path: item.path, digest: item.digest, abi: item.abi };
-}
-
-async function validateCheckedInputs(
-  rawInputs: unknown,
-  relative: string,
-  root: string,
-): Promise<void> {
-  const inputs = record(rawInputs);
-  if (!inputs) {
-    depFail(`Evidence for ${relative} requires a checked_inputs object.`);
-  }
-  for (const [inputRel, inputDigest] of Object.entries(inputs)) {
-    if (!isSafeRelPath(inputRel)) {
-      depFail(
-        `Unsafe checked_inputs path ${inputRel} in evidence for ${relative}.`,
-      );
-    }
-    const fullPath = resolveWorkspacePath(root, inputRel, root);
-    if (!await regularPath(fullPath)) {
-      depFail(`Missing checked input ${inputRel} for ${relative}.`);
-    }
-    const inputBytes = await Deno.readFile(fullPath);
-    if (!await matchesDigest(inputBytes, inputDigest)) {
-      depFail(`Checked input digest does not match ${inputRel}.`);
-    }
-  }
-}
-
 async function bytesOf(path: string): Promise<Uint8Array<ArrayBuffer>> {
   if (!await regularPath(path)) {
     depFail(`Expected a regular foreign specification at ${path}.`);
@@ -353,18 +190,18 @@ export async function verifyForeignDependency(
   const relative = path.slice(
     context.root.endsWith("/") ? context.root.length : context.root.length + 1,
   );
-  const profile = expectedProfile(path);
+  const profilePrefix = expectedProfile(path);
   const report = record(receipt);
   if (!passingReport(report)) {
     depFail(`Missing or failing trusted verification report for ${relative}.`);
   }
-  const { owner, entry: ev } = selectEvidence(report!, relative, profile);
-  if (ev.eligible !== true) {
-    depFail(`Verification evidence for ${relative} is not eligible.`);
-  }
-  if (ev.core !== CORE_ID || ev.profile !== profile) {
-    depFail(`Evidence core or profile does not match ${relative}.`);
-  }
+  const { owner, entry: ev } = selectEvidence(report!, relative, profilePrefix);
+  const evProfile = validateEvidenceIdentity(
+    ev,
+    owner,
+    relative,
+    profilePrefix,
+  );
   if (!await matchesDigest(bytes, ev.spec_digest)) {
     depFail(`Trusted report spec_digest does not match ${relative}.`);
   }
@@ -422,7 +259,7 @@ export async function verifyForeignDependency(
   const artifact = await validateArtifactBinding(
     ev.artifact,
     path,
-    profile,
+    evProfile,
     context.root,
   );
   await validateCheckedInputs(ev.checked_inputs, relative, context.root);
@@ -439,7 +276,7 @@ export async function verifyForeignDependency(
     basename: modulePaths(path).basename,
     dependencies,
     permissions: capabilities,
-    profile,
+    profile: evProfile,
     relative,
     artifact,
     explicitOverflow: overflow !== undefined,

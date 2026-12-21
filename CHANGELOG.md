@@ -2,6 +2,24 @@
 
 ## [Unreleased]
 
+- Support VerifiedMark Core `0.4` (`verifiedmark-core/0.4`), Report `0.4`
+  (`verifiedmark-report/0.4`), and `verifiedmark-ts/0.3` across both
+  TypeScript (`*.ts.v.md`) and checked JavaScript (`*.js.v.md`):
+  - Support dedicated `proc` capability in `## Permissions` (`#94`).
+  - Support optional `stdin` and `stderr` in inline example tables,
+    `#### Case:`, `#### Scenario:`, and the virtual host runner (`#93`).
+  - Enforce Core `0.4` parse-time validation for `#### Case:` `returns` vs
+    `returns.<field>` mutual exclusion and `after <param>` parameter lookup
+    (`#95`), plus `#### Scenario:` `proc` call-count and inbound
+    `http response status == <100..=599>` assertions (`#96`), alongside strict
+    `## Expect Failure` stage checks (`#97`).
+  - Accept both `verifiedmark-report/0.4` (`verifiedmark-core/0.4`) and
+    `verifiedmark-report/0.3` (`verifiedmark-core/0.3`) foreign federation
+    receipts (including `.wasm` federation with Terrane `0.4`).
+  - Update CI and `scripts/report-conformance.ts` to pin VerifiedMark `0.4`
+    draft corpus (`e5325fec`) and run `check-shared-execution.py --probe-04`
+    for both `typescript` and `javascript`.
+
 ## [0.4.0] - 2026-12-19
 
 - Support frozen VerifiedMark `v0.3.0` (`verifiedmark-core/0.3`), Report `0.3`

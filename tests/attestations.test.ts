@@ -109,11 +109,11 @@ Deno.test("a trusted foreign dependency validates v0.3 evidence, sidecars, check
 
     const ok = await verify([path], options);
     equal(ok.passed, true);
-    equal(ok.schema_version, "verifiedmark-report/0.3");
-    equal(ok.profile, "verifiedmark-ts/0.2");
+    equal(ok.schema_version, "verifiedmark-report/0.4");
+    equal(ok.profile, "verifiedmark-ts/0.3");
     equal(ok.evidence?.length, 1);
-    equal(ok.evidence?.[0]?.core, "verifiedmark-core/0.3");
-    equal(ok.evidence?.[0]?.profile, "verifiedmark-ts/0.2");
+    equal(ok.evidence?.[0]?.core, "verifiedmark-core/0.4");
+    equal(ok.evidence?.[0]?.profile, "verifiedmark-ts/0.3");
     equal(ok.evidence?.[0]?.eligible, true);
     equal(
       ok.evidence?.[0]?.checked_inputs["local.ts"],
