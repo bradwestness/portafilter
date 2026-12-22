@@ -194,6 +194,16 @@ function calls(expression: Expression): string[] {
     case "unary":
     case "wrap":
       return calls(expression.operand);
+    case "forall":
+    case "exists":
+    case "count":
+      return [
+        ...calls(expression.low),
+        ...calls(expression.high),
+        ...calls(expression.body),
+      ];
+    case "permutation":
+      return [...calls(expression.left), ...calls(expression.right)];
     case "record":
       return expression.fields.flatMap(({ value }) => calls(value));
     default:

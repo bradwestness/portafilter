@@ -92,6 +92,7 @@ Deno.test("multi-module effectful sequences enforce Imports, Topology, and parti
         "- Only: `db`",
         "## Behavior",
         "### `read(key: string, host: Host) -> string`",
+        "- Unchecked: `exercised by writer sequence`",
       ].join("\n"),
     );
     await Deno.writeTextFile(
@@ -315,11 +316,11 @@ Deno.test("reports emit sha256 digests and attestations accept blake3, Python, a
     const consumerSpec = `${dir}/app.ts.v.md`;
     await Deno.writeTextFile(
       pySpec,
-      "# pricing\n## Permissions\n- Only: `pure`\n## Behavior\n### `price(n: i64) -> i64`\n",
+      "# pricing\n## Permissions\n- Only: `pure`\n## Behavior\n### `price(n: i64) -> i64`\n- Returns `result == n`\n",
     );
     await Deno.writeTextFile(
       goSpec,
-      "# quota\n## Permissions\n- Only: `pure`\n## Behavior\n### `allowed(n: i64) -> bool`\n",
+      "# quota\n## Permissions\n- Only: `pure`\n## Behavior\n### `allowed(n: i64) -> bool`\n- Returns `result == (n > 0)`\n",
     );
     await Deno.writeTextFile(
       consumerSpec,
@@ -401,7 +402,7 @@ Deno.test("reports emit sha256 digests and attestations accept blake3, Python, a
     // Tampered foreign spec fails BLAKE3 check at dependencies
     await Deno.writeTextFile(
       pySpec,
-      "# pricing\n\n## Permissions\n- Only: `pure`\n## Behavior\n### `price(n: i64) -> i64`\n",
+      "# pricing\n\n## Permissions\n- Only: `pure`\n## Behavior\n### `price(n: i64) -> i64`\n- Returns `result == n`\n",
     );
     const tampered = await verify([consumerSpec], {
       foreignAttestations: [

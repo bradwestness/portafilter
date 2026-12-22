@@ -135,13 +135,18 @@ function checkExitInvariants(
       context.encode(expression, fieldScope, invariantGuard),
       "Bool",
     );
-    checks.push(...context.obligations.map((check) => ({ ...check, line })), {
-      test: `(and ${invariantGuard} (not ${condition}))`,
-      line,
-      postcondition: true,
-      message:
-        `Z3 found an input that violates the ${invariantType} invariant.`,
-    });
+    const preamble = context.preamble.length ? context.preamble : undefined;
+    checks.push(
+      ...context.obligations.map((check) => ({ ...check, line, preamble })),
+      {
+        test: `(and ${invariantGuard} (not ${condition}))`,
+        line,
+        postcondition: true,
+        preamble,
+        message:
+          `Z3 found an input that violates the ${invariantType} invariant.`,
+      },
+    );
   }
   for (const param of spec.signature.parameters) {
     if (!param.mutable) continue;
@@ -156,12 +161,14 @@ function checkExitInvariants(
         allowedWidths,
       );
       const condition = sort(context.encode(expression, scope, given), "Bool");
+      const preamble = context.preamble.length ? context.preamble : undefined;
       checks.push(
-        ...context.obligations.map((check) => ({ ...check, line })),
+        ...context.obligations.map((check) => ({ ...check, line, preamble })),
         {
           test: `(and ${given} (not ${condition}))`,
           line,
           postcondition: true,
+          preamble,
           message:
             `Z3 found an input that violates the ${param.type} exit invariant on ${param.name}.`,
         },
@@ -251,6 +258,7 @@ function goal(
     assumptions.push(
       sort(context.encode(condition, scope, conjunction(assumptions)), "Bool"),
     );
+    header.push(...context.preamble);
     requires.push(...context.obligations.map((check) => ({ ...check, line })));
   }
 
@@ -318,12 +326,18 @@ function goal(
       context.encode(clause.condition, postNames, active),
       "Bool",
     );
+    const preamble = context.preamble.length ? context.preamble : undefined;
     checks.push(
-      ...context.obligations.map((check) => ({ ...check, line: clause.line })),
+      ...context.obligations.map((check) => ({
+        ...check,
+        line: clause.line,
+        preamble,
+      })),
       {
         test: `(and ${active} (not ${ensures}))`,
         line: clause.line,
         postcondition: true,
+        preamble,
         message: "Z3 found an input that violates the integer contract.",
       },
     );
@@ -331,8 +345,14 @@ function goal(
   return { header, given, requires, checks, inputs, outputs };
 }
 
-function query(test: string): string[] {
-  return ["(push)", `(assert ${test})`, "(check-sat)", "(pop)"];
+function query(check: Pick<ProofQuery, "test" | "preamble">): string[] {
+  return [
+    "(push)",
+    ...(check.preamble ?? []),
+    `(assert ${check.test})`,
+    "(check-sat)",
+    "(pop)",
+  ];
 }
 
 async function checkQueries(
@@ -345,7 +365,7 @@ async function checkQueries(
   ];
   const verdicts = (await solve([
     ...proofGoal.header,
-    ...checks.flatMap(({ test }) => query(test)),
+    ...checks.flatMap((check) => query(check)),
   ])).split(/\s+/);
   if (verdicts.length !== checks.length) {
     throw new VerificationError(

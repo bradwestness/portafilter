@@ -327,6 +327,7 @@ Deno.test("foreign imports fail at dependencies before implementation checking",
         "- `../pricing.rs.v.md`",
         "## Behavior",
         "### `run() -> bool`",
+        "- Unchecked: `foreign import gate test`",
       ].join("\n"),
     );
     const report = await verify([path]);
@@ -365,7 +366,12 @@ Deno.test("a nested workspace cannot import its parent's sibling through the roo
       await Deno.writeTextFile(`${file}.ts`, source);
       await Deno.writeTextFile(
         `${file}.ts.v.md`,
-        ["# " + fn, "## Behavior", "### `" + fn + "() -> bool`"].join("\n"),
+        [
+          "# " + fn,
+          "## Behavior",
+          "### `" + fn + "() -> bool`",
+          "- Unchecked: `nested workspace import boundary test`",
+        ].join("\n"),
       );
     }
     const report = await verify([`${root}/outer.ts.v.md`]);

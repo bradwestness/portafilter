@@ -4,6 +4,7 @@ import {
   type SpecImport,
   VerificationError,
 } from "../model.ts";
+import { validateContractPrimitives } from "./v05-checks.ts";
 
 const tick = String.fromCharCode(96);
 const name = /^[A-Za-z_][\w]*$/;
@@ -111,16 +112,24 @@ export function contract(line: Line): string {
   const [prefix, first, middle, second, end, ...extra] = inline(line);
   if (!first || extra.length) return bad(line, "Malformed contract.");
   if (prefix === "- Returns " && middle === "" && second === undefined) {
+    validateContractPrimitives(first, line);
     return "Returns";
   }
   if (
     prefix === "- Given " && middle === "" && second === undefined &&
     !resultIn(first)
-  ) return "Given";
+  ) {
+    validateContractPrimitives(first, line);
+    return "Given";
+  }
   if (
     prefix === "- When " && middle === ", returns " && second && end === "" &&
     !resultIn(first)
-  ) return "When";
+  ) {
+    validateContractPrimitives(first, line);
+    validateContractPrimitives(second, line);
+    return "When";
+  }
   return bad(
     line,
     "Unsupported contract clause or result reference in a precondition.",

@@ -23,12 +23,16 @@ import {
   type StepOutcome,
 } from "./simulation.ts";
 import { scenarioCode } from "./virtual-host.ts";
+import { checkEffectVacuity } from "./vacuity.ts";
 
 export interface EffectResult {
   identities: string[];
   scenarios: number;
   sequences: number;
   simulations: number;
+  stubChecked: number;
+  stubRefuted: number;
+  uncheckedExports: number;
   failure?: Diagnostic;
 }
 
@@ -112,6 +116,9 @@ export async function runEffects(
     scenarios: 0,
     sequences: 0,
     simulations: 0,
+    stubChecked: 0,
+    stubRefuted: 0,
+    uncheckedExports: 0,
   };
   for (const [index, mod] of modules.entries()) {
     const failure = await runModuleScenarios(temp, index, mod, result);
@@ -124,6 +131,16 @@ export async function runEffects(
     const failure = await runModuleSimulations(temp, index, mod, result);
     if (failure) {
       result.failure = failure;
+      return result;
+    }
+  }
+  for (const mod of modules) {
+    const vac = checkEffectVacuity(mod);
+    result.stubChecked += vac.checked;
+    result.stubRefuted += vac.refuted;
+    result.uncheckedExports += vac.unchecked;
+    if (vac.failure) {
+      result.failure = vac.failure;
       return result;
     }
   }

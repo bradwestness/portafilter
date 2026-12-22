@@ -2,6 +2,28 @@
 
 ## [Unreleased]
 
+- Support VerifiedMark Core `0.5` (`verifiedmark-core/0.5`), Report `0.5`
+  (`verifiedmark-report/0.5`), AST `0.5` (`verifiedmark-ast/0.5`), and
+  TypeScript Profile `0.4` (`verifiedmark-ts/0.4`) across both TypeScript
+  (`*.ts.v.md`) and checked JavaScript (`*.js.v.md`):
+  - Parse and validate `- Unchecked: \`<reason>\``on`## Behavior`exports
+    (rejecting empty, un-backticked, duplicate, or`## Interface`/`## Tests`directives), serialize`unchecked_reason`in`verifiedmark-ast/0.5`, and
+    report`summary.unchecked_exports`.
+  - Enforce Core `0.5` §6.1 no-silent-prose (every `## Behavior` export must
+    declare a postcondition, executable check/diagram, or `- Unchecked:`) and
+    §6.5 balanced concrete-only `bool`/`boolean` coverage at `parse`.
+  - Parse, validate arity and binders, evaluate concretely, and lower to Z3
+    SMT-LIB2 Core `0.5` §6.3 primitives `exists(i, lo, hi, body)`,
+    `count(i, lo, hi, body)`, and `permutation(a, b)` alongside `forall`.
+  - Enforce the Core `0.5` §12 Full-Count Invariant and Stage 10 `vacuity`
+    trivial-stub non-vacuity checks (`true`/`false` for `bool`/`boolean`, `0`
+    for integers/numbers, `""` for `string`/`bytes`), reporting
+    `summary.stub_checks`, structured `vacuity` witnesses, and accepting
+    `vacuity` in `## Expect Failure`.
+  - Preserve backward-compatible federation ingestion for `v0.2`/`v0.3`/`v0.4`
+    attestations alongside `v0.5`, and update CI conformance checks to pin
+    VerifiedMark Core `0.5` (`b3069b53`) and run `--probe-05`.
+
 ## [0.5.0] - 2026-12-21
 
 - Support frozen VerifiedMark `v0.4.0` (`verifiedmark-core/0.4`), Report `0.4`

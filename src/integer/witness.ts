@@ -7,6 +7,7 @@ import { type Obligation, solverSort, type Term } from "./smt.ts";
 export interface ProofQuery extends Obligation {
   line?: number;
   postcondition?: boolean;
+  preamble?: string[];
 }
 
 export interface ProofGoal {
@@ -72,6 +73,7 @@ export async function decodeWitness(
   if (!symbols.length) return { kind: "smt", inputs: {} };
   const result = await solve([
     ...goal.header,
+    ...(failure.preamble ?? []),
     `(assert ${failure.test})`,
     ...outputs.map(([, term], index) =>
       `(define-fun out${index} () ${solverSort(term)} ${term.code})`
@@ -102,6 +104,7 @@ export async function decodeWitness(
       ? parseValues(
         await solve([
           ...goal.header,
+          ...(failure.preamble ?? []),
           `(assert ${failure.test})`,
           ...arrayInputs.map(([, term]) =>
             `(assert (= ${term.lengthCode} ${

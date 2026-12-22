@@ -215,6 +215,7 @@ export interface Spec {
   permissions: Capability[];
   overflow: OverflowMode;
   budget?: BudgetLimit;
+  uncheckedReason?: string;
   integers?: IntegerSpec;
   given: Condition[];
   contracts: Contract[];
@@ -305,6 +306,7 @@ export const canonicalStages = [
   "budget",
   "scenario",
   "simulate",
+  "vacuity",
   "coverage",
   "mutation",
 ] as const;
@@ -318,8 +320,20 @@ export interface RawReplaySeed {
   readonly rawJSON: string;
 }
 
+export interface CompletenessMetric {
+  count: number;
+  total: number;
+}
+
 export interface Witness {
-  kind: "smt" | "example" | "fsm" | "scenario" | "fuzz" | "simulate";
+  kind:
+    | "smt"
+    | "example"
+    | "fsm"
+    | "scenario"
+    | "fuzz"
+    | "simulate"
+    | "vacuity";
   seed?: number | RawReplaySeed;
   inputs: Readonly<Record<string, Scalar | SpecialNumber | readonly Scalar[]>>;
   actual?: Value | SpecialNumber;
@@ -357,8 +371,8 @@ export interface ArtifactBinding {
 export interface VerificationEvidence {
   spec: string;
   spec_digest: string;
-  core: "verifiedmark-core/0.4";
-  profile: "verifiedmark-ts/0.3";
+  core: "verifiedmark-core/0.5";
+  profile: "verifiedmark-ts/0.4";
   effective_policy: EffectivePolicy;
   checked_inputs: Record<string, string>;
   artifact?: ArtifactBinding;

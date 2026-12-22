@@ -8,6 +8,13 @@ import {
   validateSimulateBullet,
 } from "./v03-checks.ts";
 import {
+  type BehaviorFunctionObligations,
+  parseUncheckedBullet,
+  recordBoolOutcome,
+  splitTableCells,
+  validateBehaviorObligations,
+} from "./v05-checks.ts";
+import {
   bad,
   binding,
   constant,
@@ -16,6 +23,7 @@ import {
   files,
   implementsRule,
   importRule,
+  inline,
   invariant,
   limits,
   type Line,
@@ -43,10 +51,20 @@ const sections = new Set([
 ]);
 const bodies = new Set(["Behavior", "Interface", "Tests"]);
 
+export interface CoreFunction {
+  name: string;
+  parameters: string[];
+  parameterTypes: string[];
+  returns: string;
+  line: number;
+  unchecked_reason: string | null;
+}
+
 export interface CoreDocument {
+  schema_version: "verifiedmark-ast/0.5";
   title: string;
   sections: string[];
-  functions: ReturnType<typeof signature>[];
+  functions: CoreFunction[];
   blocks: Block[];
 }
 
@@ -54,6 +72,11 @@ export interface Block {
   kind: string;
   heading: Line;
   content: Line[];
+}
+
+interface TableState {
+  returnsCol: number;
+  expectingSep: boolean;
 }
 
 function lines(markdown: string): Line[] {
@@ -118,16 +141,100 @@ function scenarioHeader(line: Line): void {
   }
 }
 
+function recordSubsectionKind(
+  line: Line,
+  obligation: BehaviorFunctionObligations | undefined,
+): void {
+  if (!obligation) return;
+  if (line.text.startsWith("#### Case: ")) obligation.hasCase = true;
+  else if (line.text.startsWith("#### Scenario: ")) {
+    obligation.hasScenario = true;
+  } else if (line.text.startsWith("#### Fuzz")) obligation.hasFuzz = true;
+  else if (line.text.startsWith("#### Simulate")) obligation.hasSimulate = true;
+  else if (
+    line.text === "#### State Machine" ||
+    /^#### Sequence(?:: .+)?$/.test(line.text)
+  ) {
+    obligation.hasFnDiagram = true;
+  }
+}
+
+function recordCaseReturns(
+  line: Line,
+  obligation: BehaviorFunctionObligations | undefined,
+): void {
+  if (!obligation || !line.text.startsWith("- ")) return;
+  const [prefix, key, rest, val] = inline(line);
+  if (prefix === "- " && key?.trim() === "returns" && rest?.startsWith(":")) {
+    const raw = val !== undefined ? val : rest.slice(1);
+    recordBoolOutcome(raw, obligation.exampleOutcomes);
+  }
+}
+
+function handleTableLine(
+  line: Line,
+  obligation: BehaviorFunctionObligations | undefined,
+  table: TableState | undefined,
+): TableState | undefined {
+  if (!obligation) return undefined;
+  const cells = splitTableCells(line.text);
+  if (!table) {
+    const returnsCol = cells.findIndex((c) =>
+      c.replace(/^`(.*)`$/, "$1").trim().toLowerCase() === "returns"
+    );
+    return { returnsCol, expectingSep: true };
+  }
+  if (table.expectingSep) {
+    return { returnsCol: table.returnsCol, expectingSep: false };
+  }
+  obligation.hasTableRow = true;
+  if (table.returnsCol >= 0) {
+    recordBoolOutcome(
+      cells[table.returnsCol] ?? "",
+      obligation.exampleOutcomes,
+    );
+  }
+  return table;
+}
+
+function handleUnchecked(
+  line: Line,
+  blockKind: string,
+  currentFn: CoreFunction | undefined,
+  obligation: BehaviorFunctionObligations | undefined,
+): boolean {
+  const reason = parseUncheckedBullet(line);
+  if (reason === undefined) return false;
+  if (blockKind !== "Behavior") {
+    bad(line, "'- Unchecked:' is only valid on '## Behavior' exports.");
+  }
+  if (!currentFn || !obligation) {
+    bad(line, "Expected a function before '- Unchecked:'.");
+  }
+  if (currentFn.unchecked_reason !== null) {
+    bad(line, `Duplicate '- Unchecked:' directive on '${currentFn.name}'.`);
+  }
+  currentFn.unchecked_reason = reason;
+  obligation.unchecked_reason = reason;
+  return true;
+}
+
 function checkBehaviorBodyLine(
   line: Line,
+  blockKind: string,
   sub: Line | undefined,
-  currentFn: CoreDocument["functions"][number] | undefined,
+  currentFn: CoreFunction | undefined,
+  obligation: BehaviorFunctionObligations | undefined,
   sim: SimulateCheckState,
   caseKeys: Set<string>,
 ): void {
+  if (!sub && handleUnchecked(line, blockKind, currentFn, obligation)) return;
   if (/^- (Given|When|Returns|Then)\b/.test(line.text) && !sub) {
     if (!currentFn) bad(line, "Expected a function before its contract.");
-    contract(line);
+    const kind = contract(line);
+    if (obligation && (kind === "Returns" || kind === "When")) {
+      obligation.hasPostcondition = true;
+    }
   } else if (
     !sub && line.text.startsWith("- ") &&
     !/^- Param `[A-Za-z_][\w]*`: .+$/.test(line.text)
@@ -135,6 +242,7 @@ function checkBehaviorBodyLine(
     bad(line, "Unknown function directive.");
   } else if (sub?.text.startsWith("#### Case: ")) {
     validateCaseBullet(line, currentFn?.parameters ?? [], caseKeys);
+    recordCaseReturns(line, obligation);
   } else if (sub?.text.startsWith("#### Simulate")) {
     validateSimulateBullet(line, sim);
   } else if (
@@ -144,11 +252,32 @@ function checkBehaviorBodyLine(
   }
 }
 
+function newObligation(fn: CoreFunction): BehaviorFunctionObligations {
+  return {
+    name: fn.name,
+    returns: fn.returns,
+    line: fn.line,
+    unchecked_reason: null,
+    hasPostcondition: false,
+    hasTableRow: false,
+    hasCase: false,
+    hasScenario: false,
+    hasFuzz: false,
+    hasSimulate: false,
+    hasFnDiagram: false,
+    exampleOutcomes: new Set(),
+  };
+}
+
 function behavior(
   block: Block,
   fuzzHeaders: Line[],
-): CoreDocument["functions"] {
-  const signatures: CoreDocument["functions"] = [];
+): {
+  functions: CoreFunction[];
+  obligations: BehaviorFunctionObligations[];
+} {
+  const signatures: CoreFunction[] = [];
+  const obligations: BehaviorFunctionObligations[] = [];
   const names = new Set<string>();
   let sub: Line | undefined;
   let sim: SimulateCheckState = {
@@ -158,6 +287,7 @@ function behavior(
   };
   let caseKeys = new Set<string>();
   let seqLines: Line[] = [];
+  let table: TableState | undefined;
   let fence: string | undefined;
 
   function finish(): void {
@@ -185,25 +315,45 @@ function behavior(
     if (line.text.startsWith("### ")) {
       finish();
       sub = undefined;
-      const fn = signature(line, block.kind === "Tests");
-      unique(names, fn.name, line);
+      table = undefined;
+      const parsed = signature(line, block.kind === "Tests");
+      unique(names, parsed.name, line);
+      const fn: CoreFunction = {
+        ...parsed,
+        line: line.line,
+        unchecked_reason: null,
+      };
       signatures.push(fn);
+      obligations.push(newObligation(fn));
     } else if (line.text.startsWith("#### ")) {
       finish();
+      table = undefined;
       if (!signatures.length || block.kind === "Interface") {
         bad(line, "Expected an executable function.");
       }
       scenarioHeader(line);
       if (line.text.startsWith("#### Fuzz")) fuzzHeaders.push(line);
+      recordSubsectionKind(line, obligations.at(-1));
       sub = line;
       sim = { bindings: new Set(), seenBody: false, properties: 0 };
       caseKeys = new Set();
+    } else if (!sub && line.text.startsWith("|")) {
+      table = handleTableLine(line, obligations.at(-1), table);
     } else {
-      checkBehaviorBodyLine(line, sub, signatures.at(-1), sim, caseKeys);
+      table = undefined;
+      checkBehaviorBodyLine(
+        line,
+        block.kind,
+        sub,
+        signatures.at(-1),
+        obligations.at(-1),
+        sim,
+        caseKeys,
+      );
     }
   }
   finish();
-  return signatures;
+  return { functions: signatures, obligations };
 }
 
 function validateSection(block: Block): void {
@@ -273,7 +423,8 @@ export function parseCore(markdown: string): CoreDocument {
   }
   const parsed = blocks(content);
   const names = new Set<string>();
-  const functions: CoreDocument["functions"] = [];
+  const functions: CoreFunction[] = [];
+  const obligations: BehaviorFunctionObligations[] = [];
   const fuzzHeaders: Line[] = [];
   for (const block of parsed) {
     if (block.kind !== "Sequence" && block.kind !== "State Machine") {
@@ -289,7 +440,9 @@ export function parseCore(markdown: string): CoreDocument {
           "A document can declare one of Behavior, Interface, or Tests.",
         );
       }
-      functions.push(...behavior(block, fuzzHeaders));
+      const result = behavior(block, fuzzHeaders);
+      functions.push(...result.functions);
+      if (block.kind === "Behavior") obligations.push(...result.obligations);
     } else validateSection(block);
   }
   const constantLines =
@@ -299,7 +452,16 @@ export function parseCore(markdown: string): CoreDocument {
   if (implementation && !names.has("Behavior")) {
     bad(implementation.heading, "Implements requires a Behavior section.");
   }
+  if (names.has("Behavior")) {
+    const hasDiagram = parsed.some(({ kind }) =>
+      kind === "State Machine" || kind === "Sequence"
+    ) || obligations.some((item) =>
+      item.hasFnDiagram
+    );
+    validateBehaviorObligations(obligations, hasDiagram);
+  }
   return {
+    schema_version: "verifiedmark-ast/0.5",
     title: title.text.slice(2),
     sections: parsed.map(({ kind }) => kind),
     functions,
