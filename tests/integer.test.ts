@@ -17,7 +17,7 @@ function contract(clause: string): string {
 async function fixture(
   mode: "checked" | "unbounded" | "bv",
   body: string,
-  clauses: string[] = [],
+  clauses: string[] = ["- Unchecked: @arithmetic safety test@"],
   language: "ts" | "js" = "ts",
 ) {
   const dir = await Deno.makeTempDir({ prefix: "portafilter-integer-" });

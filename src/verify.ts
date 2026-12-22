@@ -1,44 +1,29 @@
-import { checkScalarBudget } from "./budget.ts";
 import { type ForeignAttestation, indexAttestations } from "./attestations.ts";
 import { collectDigestsAndEvidence } from "./evidence.ts";
 import { isEffectDocument } from "./effect-sequence.ts";
 import { verifyIntegers } from "./integer/verify.ts";
-import { checkFuzz, fuzzInputs } from "./fuzz.ts";
 import { runNativeSuite } from "./native-tests.ts";
 import { failureSection, parseCore } from "./core/document.ts";
-import { resolveCases } from "./cases.ts";
+import type { Unit } from "./graph.ts";
 import {
-  checkExamples,
-  exampleRunner,
-  executeRunner,
-  prepareRunner,
-} from "./examples.ts";
-import { loadGraph, type Unit } from "./graph.ts";
-import {
-  checkMachineTerminal,
-  machineExamples,
-  machineMatches,
-} from "./machine.ts";
-import {
+  type CompletenessMetric,
   type Diagnostic,
   type Spec,
   type SpecDocument,
-  type Value,
   VerificationError,
   type VerificationEvidence,
 } from "./model.ts";
-import { prove } from "./proof.ts";
+import { runScalarGraph } from "./scalar-verify.ts";
 import { runEffects } from "./scenarios.ts";
 import { readMarkdown } from "./read-spec.ts";
 import { readSpec } from "./workspace-spec.ts";
 import { parseFailureExpectation } from "./spec.ts";
 import { assertInterface } from "./interfaces.ts";
-import { checkSequences } from "./sequence.ts";
 import { collectSpecs, modulePaths } from "./workspace.ts";
 
 export interface VerificationReport {
-  schema_version: "verifiedmark-report/0.4";
-  profile: "verifiedmark-ts/0.3";
+  schema_version: "verifiedmark-report/0.5";
+  profile: "verifiedmark-ts/0.4";
   tool: { name: "portafilter"; version: string };
   passed: boolean;
   stage: Diagnostic["stage"] | "ok";
@@ -49,12 +34,14 @@ export interface VerificationReport {
     state_machines_verified?: number;
     fuzz_runs?: number;
     simulations_run?: number;
+    unchecked_exports?: number;
+    stub_checks?: CompletenessMetric;
   };
   diagnostics: Diagnostic[];
   digests?: Record<string, string>;
   evidence?: VerificationEvidence[];
   extensions: {
-    core_baseline: "verifiedmark-core/0.4";
+    core_baseline: "verifiedmark-core/0.5";
     core_conformance: "partial";
     scenarios_checked?: number;
     sequences_checked?: number;
@@ -65,57 +52,22 @@ export interface VerificationReport {
 
 const version = "0.5.0";
 
-async function verifyUnit(
-  temp: string,
-  unit: Unit,
-  index: number,
+function recordVacuity(
   report: VerificationReport,
-): Promise<Diagnostic | undefined> {
-  const scenarios = machineExamples(unit);
-  const fuzz = fuzzInputs(unit.spec.fuzz);
-  const examples = [
-    ...unit.spec.examples,
-    ...await resolveCases(unit.path, unit.spec.cases),
-  ];
-  const contents = exampleRunner(unit.spec.signature.name, unit.runnerModule, [
-    ...examples,
-    ...scenarios,
-    ...fuzz,
-  ]);
-  const runner = await prepareRunner(temp, `checks-${index}`, contents);
-
-  const actual = await executeRunner<Value[]>(temp, runner);
-  const examplesResult = checkExamples(
-    unit.spec,
-    examples,
-    actual.slice(0, examples.length),
-    "example",
-  );
-  report.summary.examples_checked += examplesResult.checked;
-  if (examplesResult.failure) return examplesResult.failure;
-  if (scenarios.length) {
-    const machine = checkExamples(
-      unit.spec,
-      scenarios,
-      actual.slice(examples.length, examples.length + scenarios.length),
-      "fsm",
-      machineMatches,
-    );
-    if (machine.failure) return machine.failure;
-    const terminal = await checkMachineTerminal(temp, index, unit);
-    if (terminal) return terminal;
-    report.summary.state_machines_verified =
-      (report.summary.state_machines_verified ?? 0) + 1;
+  checked: number,
+  refuted: number,
+  unchecked: number,
+): void {
+  if (unchecked > 0) {
+    report.summary.unchecked_exports = (report.summary.unchecked_exports ?? 0) +
+      unchecked;
   }
-  if (fuzz.length) {
-    const result = checkFuzz(
-      unit.spec.signature,
-      unit.spec.given,
-      fuzz,
-      actual.slice(examples.length + scenarios.length),
-    );
-    report.summary.fuzz_runs = (report.summary.fuzz_runs ?? 0) + result.checked;
-    return result.failure;
+  if (checked > 0) {
+    const prev = report.summary.stub_checks ?? { count: 0, total: 0 };
+    report.summary.stub_checks = {
+      count: prev.count + refuted,
+      total: prev.total + checked,
+    };
   }
 }
 
@@ -236,6 +188,12 @@ async function verifyIntegerDocument(
     report.summary.simulations_run = (report.summary.simulations_run ?? 0) +
       result.simulations;
   }
+  recordVacuity(
+    report,
+    result.stubChecked,
+    result.stubRefuted,
+    result.uncheckedExports,
+  );
   if (result.failure) report.diagnostics.push(result.failure);
   else for (const identity of result.identities) checked.add(identity);
 }
@@ -249,85 +207,38 @@ async function verifyGraph(
   reports: ReadonlyMap<string, unknown>,
   activate: (unit: Unit) => void,
 ): Promise<void> {
-  const units = (await loadGraph(path, temp, document, undefined, reports))
-    .filter((unit) => !checked.has(unit.identity));
-  report.summary.specs_checked += new Set(units.map(({ path }) => path)).size;
-  for (const unit of units) {
-    activate(unit);
-    const failure = await proveUnit(unit, report);
-    if (failure) {
-      report.diagnostics.push({
-        ...failure,
-        spec: unit.path,
-        target: failure.target ?? unit.spec.signature.name,
-      });
-      return;
-    }
+  const result = await runScalarGraph(
+    temp,
+    path,
+    document,
+    checked,
+    reports,
+    activate,
+  );
+  report.summary.specs_checked += result.specsChecked;
+  report.summary.proofs_proved += result.proofsProved;
+  report.summary.examples_checked += result.examplesChecked;
+  if (result.stateMachinesVerified) {
+    report.summary.state_machines_verified =
+      (report.summary.state_machines_verified ?? 0) +
+      result.stateMachinesVerified;
   }
-  for (const unit of units) {
-    activate(unit);
-    const budgetFailure = checkScalarBudget(unit);
-    if (budgetFailure) {
-      report.diagnostics.push({
-        ...budgetFailure,
-        spec: unit.path,
-        target: budgetFailure.target ?? unit.spec.signature.name,
-      });
-      return;
-    }
+  if (result.fuzzRuns) {
+    report.summary.fuzz_runs = (report.summary.fuzz_runs ?? 0) +
+      result.fuzzRuns;
   }
-  for (const [index, unit] of units.entries()) {
-    activate(unit);
-    const failure = await verifyUnit(temp, unit, index, report);
-    if (failure) {
-      report.diagnostics.push({
-        ...failure,
-        spec: unit.path,
-        target: failure.target ?? unit.spec.signature.name,
-      });
-      return;
-    }
-    if (units[index + 1]?.path === unit.path) continue;
-    const sequence = await checkSequences(
-      temp,
-      index,
-      unit,
-    );
-    if (sequence.failure) {
-      report.diagnostics.push({ ...sequence.failure, spec: unit.path });
-      return;
-    }
-    if (sequence.checked) {
-      report.extensions.sequences_checked =
-        (report.extensions.sequences_checked ?? 0) + sequence.checked;
-    }
-    checked.add(unit.identity);
+  if (result.sequencesChecked) {
+    report.extensions.sequences_checked =
+      (report.extensions.sequences_checked ?? 0) + result.sequencesChecked;
   }
-}
-
-async function proveUnit(
-  unit: Unit,
-  report: VerificationReport,
-): Promise<Diagnostic | undefined> {
-  const own = await prove(unit);
-  report.summary.proofs_proved += own.proved;
-  if (own.failure) return own.failure;
-
-  const proofs = [
-    ...unit.refinements.map((spec) => ({ unit, spec })),
-    ...unit.bindingProofs,
-  ];
-  for (const proof of proofs) {
-    const result = await prove({ ...proof.unit, spec: proof.spec });
-    report.summary.proofs_proved += result.proved;
-    if (result.failure) {
-      return {
-        ...result.failure,
-        target: proof.spec.signature.name,
-        message: `Interface refinement failed. ${result.failure.message}`,
-      };
-    }
-  }
+  recordVacuity(
+    report,
+    result.stubChecked,
+    result.stubRefuted,
+    result.uncheckedExports,
+  );
+  if (result.failure) report.diagnostics.push(result.failure);
+  else for (const identity of result.identities) checked.add(identity);
 }
 
 async function verifyEffects(
@@ -352,6 +263,12 @@ async function verifyEffects(
     report.summary.simulations_run = (report.summary.simulations_run ?? 0) +
       result.simulations;
   }
+  recordVacuity(
+    report,
+    result.stubChecked,
+    result.stubRefuted,
+    result.uncheckedExports,
+  );
   if (result.failure) report.diagnostics.push(result.failure);
   else for (const id of result.identities) checked.add(id);
 }
@@ -408,15 +325,15 @@ export async function verify(
   options: VerificationOptions = {},
 ): Promise<VerificationReport> {
   const report: VerificationReport = {
-    schema_version: "verifiedmark-report/0.4",
-    profile: "verifiedmark-ts/0.3",
+    schema_version: "verifiedmark-report/0.5",
+    profile: "verifiedmark-ts/0.4",
     tool: { name: "portafilter", version },
     passed: true,
     stage: "ok",
     summary: { specs_checked: 0, proofs_proved: 0, examples_checked: 0 },
     diagnostics: [],
     extensions: {
-      core_baseline: "verifiedmark-core/0.4",
+      core_baseline: "verifiedmark-core/0.5",
       core_conformance: "partial",
     },
   };

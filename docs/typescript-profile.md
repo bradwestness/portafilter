@@ -1,9 +1,9 @@
 # VerifiedMark TypeScript profile
 
-**Status:** Frozen `verifiedmark-ts/0.3` ([VerifiedMark `v0.4.0`](https://github.com/bradwestness/verifiedmark/blob/v0.4.0/profiles/typescript.md) · [canonical spec](https://github.com/bradwestness/verifiedmark/blob/main/profiles/typescript.md))\
-**Profile ID:** `verifiedmark-ts/0.3`\
-**Tool release:** [Portafilter `v0.5.0`](https://github.com/bradwestness/portafilter/releases/tag/v0.5.0) ([JSR `@bradwestness/portafilter`](https://jsr.io/@bradwestness/portafilter))\
-**Core baseline:** [VerifiedMark Core 0.4](https://github.com/bradwestness/verifiedmark/blob/v0.4.0/SPEC.md) (`verifiedmark-core/0.4`)
+**Status:** Draft `verifiedmark-ts/0.4` ([canonical spec](https://github.com/bradwestness/verifiedmark/blob/main/profiles/typescript.md))\
+**Profile ID:** `verifiedmark-ts/0.4`\
+**Tool release:** [Portafilter](https://github.com/bradwestness/portafilter/releases) ([JSR `@bradwestness/portafilter`](https://jsr.io/@bradwestness/portafilter))\
+**Core baseline:** [VerifiedMark Core 0.5](https://github.com/bradwestness/verifiedmark/blob/main/SPEC.md) (`verifiedmark-core/0.5`)
 
 Pair `name.ts.v.md` with `name.ts` and `name.js.v.md` with `name.js`.
 A Behavior section declares every named runtime function export. TypeScript
@@ -67,7 +67,7 @@ intrinsic length and index behavior. `Array<i32>`, `Array<i64>`, `List<i32>`,
 and `List<i64>` map to read-only integer arrays (`readonly bigint[]`,
 `readonly i32[]`, `ReadonlyArray<i64>`). Their contents remain stable during
 the verified call. Contracts support content equality, `len`,
-`is_empty`, `load` / `load_u8`, and bounded `forall`. The source can use
+`is_empty`, `load` / `load_u8`, bounded `forall`, `exists`, `count`, and `permutation`. The source can use
 `BigInt(data.length)` and `BigInt(data[index])` or `xs[index]` with a literal
 index or a checked `Number` conversion. Tables and cases support byte literals,
 array literals (`[1, 2, 3]`), and raw `@file(...)` fixtures. A fenced text case
@@ -155,7 +155,7 @@ spec paths and further attenuate their permissions. Resolved artifacts must
 be regular files within the workspace. A foreign dependency (`.rs.v.md`,
 `.cs.v.md`, `.wasm.v.md`, `.trn.v.md`, `.py.v.md`, `.go.v.md`) requires a
 trusted passing report from the matching profile and the exact SHA-256 or BLAKE3
-digest of the imported Markdown in a `verifiedmark-report/0.4` `evidence[]`
+digest of the imported Markdown in a `verifiedmark-report/0.5` (or `0.4`/`0.3`) `evidence[]`
 entry (`eligible: true`, matching `core`, `profile`, `spec_digest`,
 `checked_inputs`, and `effective_policy`). Portafilter emits `digests`
 (`sha256:<64 hex>`) and per-subject `evidence[]` for verified specifications in
@@ -195,4 +195,4 @@ Use the paired sources under `conformance/valid` and `conformance/invalid` for
 positive and negative implementation tests. A tool must fail closed on Core
 constructs and profile features it does not implement. This profile reference describes [Portafilter `v0.5.0`](https://github.com/bradwestness/portafilter/releases/tag/v0.5.0)
 ([`jsr:@bradwestness/portafilter`](https://jsr.io/@bradwestness/portafilter))
-implementing frozen `verifiedmark-ts/0.3` as published in VerifiedMark `v0.4.0`.
+implementing `verifiedmark-ts/0.4` on VerifiedMark Core `0.5`.

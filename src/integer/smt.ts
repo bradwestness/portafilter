@@ -3,6 +3,13 @@ import { smtString } from "../string-proof.ts";
 import { type OverflowMode, VerificationError } from "../model.ts";
 import type { Expression, Operator } from "./expression.ts";
 import {
+  encodeCount,
+  encodeLoad,
+  encodePermutation,
+  encodeQuantifier,
+  type QuantifierContext,
+} from "./smt-quantifiers.ts";
+import {
   absolute,
   bits,
   bool,
@@ -42,6 +49,8 @@ const ordered = new Set<Operator>(["<", "<=", ">", ">="]);
 
 export class Encoder {
   readonly obligations: Obligation[] = [];
+  readonly preamble: string[] = [];
+  readonly #boundVars: string[] = [];
   #quantifiers = 0;
 
   constructor(
@@ -52,6 +61,27 @@ export class Encoder {
     readonly preState?: ReadonlyMap<string, Term>,
     readonly allowedWidths: ReadonlySet<number> = new Set([width]),
   ) {}
+
+  #quantifierContext(): QuantifierContext {
+    return {
+      obligations: this.obligations,
+      preamble: this.preamble,
+      boundVars: this.#boundVars,
+      runtime: this.runtime,
+      nextId: () => this.#quantifiers++,
+      withBound: <T>(symbol: string, fn: () => T): T => {
+        this.#boundVars.push(symbol);
+        try {
+          return fn();
+        } finally {
+          this.#boundVars.pop();
+        }
+      },
+      require: (condition, guard, message) =>
+        this.require(condition, guard, message),
+      encode: (expr, names, guard) => this.encode(expr, names, guard),
+    };
+  }
 
   require(condition: string, guard: string, message: string): void {
     this.obligations.push({
@@ -270,72 +300,6 @@ export class Encoder {
     };
   }
 
-  #universal(
-    expression: Extract<Expression, { kind: "forall" }>,
-    names: ReadonlyMap<string, Term>,
-    guard: string,
-  ): Term {
-    const low = sort(this.encode(expression.low, names, guard), "Int");
-    const high = sort(this.encode(expression.high, names, guard), "Int");
-    const code = `q${this.#quantifiers++}`;
-    const range = `(and (<= ${low} ${code}) (< ${code} ${high}))`;
-    const scope = new Map([...names, [expression.name, int(code)]]);
-    const first = this.obligations.length;
-    const body = sort(
-      this.encode(expression.body, scope, conjunction([guard, range])),
-      "Bool",
-    );
-    const pending = this.obligations.splice(first);
-    this.obligations.push(
-      ...pending.map((item) => ({
-        ...item,
-        test: `(exists ((${code} Int)) ${item.test})`,
-      })),
-    );
-    return bool(`(forall ((${code} Int)) (=> ${range} ${body}))`);
-  }
-
-  #load(
-    expression: Extract<Expression, { kind: "load" }>,
-    names: ReadonlyMap<string, Term>,
-    guard: string,
-  ): Term {
-    const collection = this.encode(expression.operand, names, guard);
-    const index = sort(this.encode(expression.index, names, guard), "Int");
-    if (collection.sort === "Array" && collection.lengthCode) {
-      this.require(
-        `(and (<= 0 ${index}) (< ${index} ${collection.lengthCode}))`,
-        guard,
-        "Array index can be out of bounds.",
-      );
-      if (this.runtime) {
-        this.require(
-          `(<= ${index} 9007199254740991)`,
-          guard,
-          "Array index must be exactly representable as a JavaScript number.",
-        );
-      }
-      return int(
-        `(select ${collection.code} ${index})`,
-        collection.elementWidth,
-      );
-    }
-    const bytes = sort(collection, "Bytes");
-    this.require(
-      `(and (<= 0 ${index}) (< ${index} (str.len ${bytes})))`,
-      guard,
-      "Byte index can be out of bounds.",
-    );
-    if (this.runtime) {
-      this.require(
-        `(<= ${index} 9007199254740991)`,
-        guard,
-        "Byte index must be exactly representable as a JavaScript number.",
-      );
-    }
-    return int(`(- (str.to_code (str.at ${bytes} ${index})) 65536)`);
-  }
-
   encode(
     expression: Expression,
     names: ReadonlyMap<string, Term>,
@@ -365,6 +329,7 @@ export class Encoder {
         );
         const term = pre.encode(expression.operand, this.preState, guard, raw);
         this.obligations.push(...pre.obligations);
+        this.preamble.push(...pre.preamble);
         return term;
       }
       case "unwrap": {
@@ -402,7 +367,27 @@ export class Encoder {
           this,
         );
       case "forall":
-        return this.#universal(expression, names, guard);
+      case "exists":
+        return encodeQuantifier(
+          this.#quantifierContext(),
+          expression,
+          names,
+          guard,
+        );
+      case "count":
+        return encodeCount(
+          this.#quantifierContext(),
+          expression,
+          names,
+          guard,
+        );
+      case "permutation":
+        return encodePermutation(
+          this.#quantifierContext(),
+          expression,
+          names,
+          guard,
+        );
       case "bytes":
         return {
           sort: "Bytes",
@@ -419,7 +404,7 @@ export class Encoder {
         return int(`(str.len ${sort(target, "Bytes")})`);
       }
       case "load":
-        return this.#load(expression, names, guard);
+        return encodeLoad(this.#quantifierContext(), expression, names, guard);
       case "record":
         throw new VerificationError(
           "proof",

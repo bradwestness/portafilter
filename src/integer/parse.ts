@@ -8,6 +8,7 @@ import { parseIntegerFuzz } from "./fuzz.ts";
 import { parseIntegerScenario } from "./scenario.ts";
 import { parseIntegerSequence } from "./sequence.ts";
 import { parseIntegerSimulation } from "./simulate.ts";
+import { parseUncheckedBullet } from "../core/v05-checks.ts";
 import { VerificationError } from "../model.ts";
 import { fencedSections, type SourceLine } from "../spec-blocks.ts";
 import {
@@ -110,7 +111,15 @@ class Parser {
     if (/^b["']/.test(text)) {
       return { kind: "bytes", value: parseByteValue(text, this.line) };
     }
-    if (text === "forall" && this.#current === "(") return this.#universal();
+    if (
+      (text === "forall" || text === "exists" || text === "count") &&
+      this.#current === "("
+    ) {
+      return this.#quantifier(text);
+    }
+    if (text === "permutation" && this.#current === "(") {
+      return this.#permutation();
+    }
     if (text === "old" && this.#current === "(") return this.#preState();
     if (
       ["len", "is_empty", "load", "load_u8"].includes(text) &&
@@ -194,12 +203,12 @@ class Parser {
     return { kind: "old", operand };
   }
 
-  #universal(): Expression {
+  #quantifier(kind: "forall" | "exists" | "count"): Expression {
     this.#expect("(");
     const name = this.#next();
     if (
       !/^[A-Za-z_][\w]*$/.test(name) || this.names.has(name) ||
-      this.#bound.has(name) || name === "result"
+      this.#bound.has(name) || name.toLowerCase() === "result"
     ) {
       return fail(this.line, "Expected an unshadowed quantified index.");
     }
@@ -212,7 +221,16 @@ class Parser {
     const body = this.expression(1);
     this.#bound.delete(name);
     this.#expect(")");
-    return { kind: "forall", name, low, high, body };
+    return { kind, name, low, high, body };
+  }
+
+  #permutation(): Expression {
+    this.#expect("(");
+    const left = this.expression(1);
+    this.#expect(",");
+    const right = this.expression(1);
+    this.#expect(")");
+    return { kind: "permutation", left, right };
   }
 
   #primitive(name: string): Expression {
@@ -346,7 +364,10 @@ export function integerBody(
     if (/^(?:#|~{3}|`{3})/.test(text)) {
       fail(line, "Unsupported executable subsection for an integer function.");
     }
-    if (!text.startsWith("- ") || text.startsWith("- Param ")) continue;
+    if (
+      !text.startsWith("- ") || text.startsWith("- Param ") ||
+      parseUncheckedBullet({ text, line }) !== undefined
+    ) continue;
     const [directive, first, , second] = text.split(tick);
     const parse = (
       value: string,

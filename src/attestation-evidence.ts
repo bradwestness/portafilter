@@ -9,10 +9,12 @@ import {
 import { modulePaths, regularPath, resolveWorkspacePath } from "./workspace.ts";
 
 export const SUPPORTED_CORES = new Set([
+  "verifiedmark-core/0.5",
   "verifiedmark-core/0.4",
   "verifiedmark-core/0.3",
 ]);
 export const SUPPORTED_EVIDENCE_REPORTS = new Set([
+  "verifiedmark-report/0.5",
   "verifiedmark-report/0.4",
   "verifiedmark-report/0.3",
 ]);

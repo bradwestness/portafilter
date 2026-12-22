@@ -94,13 +94,14 @@ Deno.test("a trusted foreign dependency validates v0.3 evidence, sidecars, check
         "local -->|pure| pricing",
         "```",
         "## Behavior",
-        "### `ready() -> bool`",
-        "- Returns `result == true`",
+        "### `ready(flag: bool) -> bool`",
+        "- When `flag == true`, returns `result == true`",
+        "- When `flag == false`, returns `result == false`",
       ].join("\n"),
     );
     await Deno.writeTextFile(
       `${root}/local.ts`,
-      "export const ready = (): boolean => true;",
+      "export const ready = (flag: boolean): boolean => flag;",
     );
     const checkedInputs = { [srcRel]: await sha256(srcBody) };
     const report = await receipt(relative, spec, { checkedInputs });
@@ -109,15 +110,15 @@ Deno.test("a trusted foreign dependency validates v0.3 evidence, sidecars, check
 
     const ok = await verify([path], options);
     equal(ok.passed, true);
-    equal(ok.schema_version, "verifiedmark-report/0.4");
-    equal(ok.profile, "verifiedmark-ts/0.3");
+    equal(ok.schema_version, "verifiedmark-report/0.5");
+    equal(ok.profile, "verifiedmark-ts/0.4");
     equal(ok.evidence?.length, 1);
-    equal(ok.evidence?.[0]?.core, "verifiedmark-core/0.4");
-    equal(ok.evidence?.[0]?.profile, "verifiedmark-ts/0.3");
+    equal(ok.evidence?.[0]?.core, "verifiedmark-core/0.5");
+    equal(ok.evidence?.[0]?.profile, "verifiedmark-ts/0.4");
     equal(ok.evidence?.[0]?.eligible, true);
     equal(
       ok.evidence?.[0]?.checked_inputs["local.ts"],
-      await sha256("export const ready = (): boolean => true;"),
+      await sha256("export const ready = (flag: boolean): boolean => flag;"),
     );
 
     // Sibling <spec>.verified.json sidecar works without --attestations

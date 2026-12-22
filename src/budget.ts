@@ -59,9 +59,14 @@ function integerExprCost(
       return 1 + argsCost + calleeCost;
     }
     case "forall":
+    case "exists":
+    case "count":
       return 1 + integerExprCost(expression.low, unit, depth) +
         integerExprCost(expression.high, unit, depth) +
         integerExprCost(expression.body, unit, depth);
+    case "permutation":
+      return 1 + integerExprCost(expression.left, unit, depth) +
+        integerExprCost(expression.right, unit, depth);
   }
 }
 

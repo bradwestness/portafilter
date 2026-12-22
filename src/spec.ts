@@ -30,6 +30,7 @@ import {
 import { canonicalStages, VerificationError } from "./model.ts";
 import { binding, importRule } from "./core/syntax.ts";
 import { type Block, parseCore } from "./core/document.ts";
+import { parseUncheckedBullet } from "./core/v05-checks.ts";
 import { parseSequence } from "./sequence.ts";
 import { type Constants, parseCondition, parseInput } from "./spec-syntax.ts";
 
@@ -279,12 +280,16 @@ export function parseSpec(
   const source = markdown.replace(/^\uFEFF/, "").split(/\r?\n/);
   const topology = part("Topology");
   const expected = part("Expect Failure");
+  const uncheckedByName = new Map(
+    core.functions.map((fn) => [fn.name, fn.unchecked_reason ?? undefined]),
+  );
   const functions = declarations.map(({ signature, lines }) => {
     return {
       signature,
       permissions,
       overflow,
       budget,
+      uncheckedReason: uncheckedByName.get(signature.name),
       topology: topology && parseTopology(topology.content, topology.heading),
       expectFailure: expected &&
         parseFailureExpectation(expected.content, expected.heading),
@@ -425,7 +430,9 @@ function parseBody(
   }
 
   const clauses = (table < 0 ? regular : regular.slice(0, table)).filter(
-    ({ text }) => !/^- Param `[A-Za-z_][\w]*`: .+$/.test(text),
+    (line) =>
+      !/^- Param `[A-Za-z_][\w]*`: .+$/.test(line.text) &&
+      parseUncheckedBullet(line) === undefined,
   );
   const visible = new Map(constants);
   for (const { name } of signature.parameters) visible.delete(name);

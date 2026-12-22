@@ -87,8 +87,8 @@ async function buildSubject(identity: string): Promise<
       evidence: {
         spec: relative,
         spec_digest: specDigest,
-        core: "verifiedmark-core/0.4",
-        profile: "verifiedmark-ts/0.3",
+        core: "verifiedmark-core/0.5",
+        profile: "verifiedmark-ts/0.4",
         effective_policy: effectivePolicy,
         checked_inputs: Object.fromEntries(checkedEntries),
         eligible: !isTestSuite,

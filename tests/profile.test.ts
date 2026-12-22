@@ -14,6 +14,7 @@ Deno.test("the draft profile verifies a closed graph with checked JavaScript", a
     specs_checked: 2,
     proofs_proved: 4,
     examples_checked: 2,
+    stub_checks: { count: 2, total: 2 },
   });
 });
 

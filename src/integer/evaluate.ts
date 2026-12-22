@@ -97,6 +97,71 @@ function binaryValue(
   );
 }
 
+function evaluateQuantifier(
+  expression: Extract<Expression, { kind: "forall" | "exists" | "count" }>,
+  names: ReadonlyMap<string, Value>,
+  mode: OverflowMode,
+  width: number,
+  preNames: ReadonlyMap<string, Value> | undefined,
+  recurse: (value: Expression) => Value,
+): Value {
+  const low = numeric(recurse(expression.low));
+  const high = numeric(recurse(expression.high));
+  if (high - low > 10_000n) {
+    throw new VerificationError(
+      "scenario",
+      "Concrete quantifier exceeds 10000 values.",
+    );
+  }
+  const scope = new Map(names);
+  let count = 0n;
+  for (let value = low; value < high; value++) {
+    scope.set(expression.name, value);
+    const holds = boolean(
+      evaluateInteger(expression.body, scope, mode, width, preNames),
+    );
+    if (expression.kind === "forall" && !holds) return false;
+    if (expression.kind === "exists" && holds) return true;
+    if (expression.kind === "count" && holds) count++;
+  }
+  return expression.kind === "forall"
+    ? true
+    : expression.kind === "exists"
+    ? false
+    : count;
+}
+
+function sortedElements(value: Value): string[] | undefined {
+  if (isBytes(value)) {
+    return [...value.bytes].sort((x, y) => x - y).map(String);
+  }
+  if (isArray(value)) {
+    return [...value.array].map(BigInt)
+      .sort((x, y) => (x < y ? -1 : x > y ? 1 : 0))
+      .map(String);
+  }
+  return undefined;
+}
+
+function evaluatePermutation(
+  expression: Extract<Expression, { kind: "permutation" }>,
+  recurse: (value: Expression) => Value,
+): boolean {
+  const left = recurse(expression.left);
+  const right = recurse(expression.right);
+  const sameKind = (isBytes(left) && isBytes(right)) ||
+    (isArray(left) && isArray(right));
+  const a = sameKind ? sortedElements(left) : undefined;
+  const b = sameKind ? sortedElements(right) : undefined;
+  if (!a || !b) {
+    throw new VerificationError(
+      "scenario",
+      "permutation(...) requires two byte or array sequences of the same kind.",
+    );
+  }
+  return a.length === b.length && a.every((v, i) => v === b[i]);
+}
+
 export function evaluateInteger(
   expression: Expression,
   names: ReadonlyMap<string, Value>,
@@ -111,24 +176,19 @@ export function evaluateInteger(
       ? BigInt.asIntN(width, value)
       : value;
   switch (expression.kind) {
-    case "forall": {
-      const low = numeric(recurse(expression.low));
-      const high = numeric(recurse(expression.high));
-      if (high - low > 10_000n) {
-        throw new VerificationError(
-          "scenario",
-          "Concrete quantifier exceeds 10000 values.",
-        );
-      }
-      const scope = new Map(names);
-      for (let value = low; value < high; value++) {
-        scope.set(expression.name, value);
-        if (!boolean(evaluateInteger(expression.body, scope, mode, width))) {
-          return false;
-        }
-      }
-      return true;
-    }
+    case "forall":
+    case "exists":
+    case "count":
+      return evaluateQuantifier(
+        expression,
+        names,
+        mode,
+        width,
+        preNames,
+        recurse,
+      );
+    case "permutation":
+      return evaluatePermutation(expression, recurse);
     case "unit":
       throw new VerificationError("scenario", "Expected a scalar value.");
     case "old":

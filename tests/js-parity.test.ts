@@ -329,6 +329,7 @@ Deno.test("Core section 12 gate ordering applies consistently across pipelines",
         "- Only: `pure`",
         "## Behavior",
         "### `make() -> Outcome`",
+        '- Returns `result.kind == "ok"`',
       ].join("\n"),
     );
     await Deno.writeTextFile(

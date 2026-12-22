@@ -42,6 +42,21 @@ export type Expression =
     high: Expression;
     body: Expression;
   }
+  | {
+    kind: "exists";
+    name: string;
+    low: Expression;
+    high: Expression;
+    body: Expression;
+  }
+  | {
+    kind: "count";
+    name: string;
+    low: Expression;
+    high: Expression;
+    body: Expression;
+  }
+  | { kind: "permutation"; left: Expression; right: Expression }
   | { kind: "record"; fields: { name: string; value: Expression }[] }
   | { kind: "unary"; operator: "-" | "not" | "~"; operand: Expression }
   | { kind: "binary"; operator: Operator; left: Expression; right: Expression }

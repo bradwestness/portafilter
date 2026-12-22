@@ -2,18 +2,13 @@ import { checkIntegerBudget } from "../budget.ts";
 import { type IntegerUnit, loadIntegerGraph } from "./graph.ts";
 import { callEncoder } from "./calls.ts";
 import { readFixtureBytes } from "../cases.ts";
-import {
-  arrayElementWidth,
-  type ArrayValue,
-  arrayWitness,
-  isArray,
-} from "./arrays.ts";
-import { type BytesValue, byteWitness, isBytes } from "./bytes.ts";
+import { isArray } from "./arrays.ts";
+import { isBytes } from "./bytes.ts";
 import { checkFuzzInputs, checkIntegerFuzz, fuzzRuns } from "./fuzz.ts";
 import { checkIntegerScenarios } from "./scenario.ts";
 import { checkIntegerSequences } from "./sequence.ts";
 import { checkIntegerSimulations } from "./simulate.ts";
-import { equals, executeRunner, prepareRunner } from "../examples.ts";
+import { executeRunner, prepareRunner } from "../examples.ts";
 import {
   type Diagnostic,
   type Spec,
@@ -21,17 +16,25 @@ import {
   VerificationError,
 } from "../model.ts";
 import { decodeValue, evaluateInteger } from "./evaluate.ts";
-import {
-  type IntegerCell,
-  type IntegerExample,
-  type IntegerScalar,
-  type IntegerValue,
-  integerWidth,
-  optionType,
-  type RecordShapes,
+import type {
+  IntegerCell,
+  IntegerExample,
+  IntegerValue,
+  RecordShapes,
 } from "./expression.ts";
-import { fields, type Invariants } from "./records.ts";
+import type { Invariants } from "./records.ts";
 import { proveInteger, widthOf } from "./proof.ts";
+import {
+  exampleValue,
+  flattened,
+  generate,
+  matchExample,
+  valid,
+  witnessInput,
+} from "./values.ts";
+import { checkIntegerVacuity } from "../vacuity.ts";
+
+export { exampleValue, flattened, generate, matchExample, valid, witnessInput };
 
 interface ResolvedExample extends Omit<IntegerExample, "args" | "expected"> {
   args: IntegerValue[];
@@ -70,7 +73,50 @@ interface Result {
   sequences: number;
   simulations: number;
   proved: number;
+  stubChecked: number;
+  stubRefuted: number;
+  uncheckedExports: number;
   failure?: Diagnostic;
+}
+
+async function proveUnits(
+  units: readonly IntegerUnit[],
+  result: Result,
+): Promise<Diagnostic | undefined> {
+  for (const unit of units) {
+    const proofs = [
+      { unit, spec: unit.spec },
+      ...unit.overlays.map((spec) => ({ unit, spec })),
+      ...unit.bindingProofs,
+    ];
+    for (const { unit: target, spec } of proofs) {
+      try {
+        const proof = await proveInteger(
+          spec,
+          target.fn,
+          target.records,
+          target.constraints,
+          target.spec.overflow,
+          callEncoder(target),
+        );
+        result.proved += proof.proved;
+        if (proof.failure) {
+          return {
+            ...proof.failure,
+            spec: unit.path,
+            target: target.fn.signature.name,
+            message: spec === target.spec
+              ? proof.failure.message
+              : "Interface refinement failed. " + proof.failure.message,
+          };
+        }
+      } catch (error) {
+        throw error instanceof VerificationError
+          ? error.inSpec(unit.path)
+          : error;
+      }
+    }
+  }
 }
 
 export async function verifyIntegers(
@@ -90,42 +136,14 @@ export async function verifyIntegers(
     sequences: 0,
     simulations: 0,
     proved: 0,
+    stubChecked: 0,
+    stubRefuted: 0,
+    uncheckedExports: 0,
   };
-  for (const unit of units) {
-    const proofs = [
-      { unit, spec: unit.spec },
-      ...unit.overlays.map((spec) => ({ unit, spec })),
-      ...unit.bindingProofs,
-    ];
-    for (const selected of proofs) {
-      const { unit: target, spec } = selected;
-      try {
-        const proof = await proveInteger(
-          spec,
-          target.fn,
-          target.records,
-          target.constraints,
-          target.spec.overflow,
-          callEncoder(target),
-        );
-        result.proved += proof.proved;
-        if (proof.failure) {
-          result.failure = {
-            ...proof.failure,
-            spec: unit.path,
-            target: target.fn.signature.name,
-            message: spec === target.spec
-              ? proof.failure.message
-              : "Interface refinement failed. " + proof.failure.message,
-          };
-          return result;
-        }
-      } catch (error) {
-        throw error instanceof VerificationError
-          ? error.inSpec(unit.path)
-          : error;
-      }
-    }
+  const proofFailure = await proveUnits(units, result);
+  if (proofFailure) {
+    result.failure = proofFailure;
+    return result;
   }
   for (const unit of units) {
     const budgetFailure = checkIntegerBudget(unit);
@@ -138,12 +156,14 @@ export async function verifyIntegers(
       return result;
     }
   }
+  const expectedByUnit = new Map<IntegerUnit, IntegerValue[]>();
   for (const [index, unit] of units.entries()) {
     try {
-      const failure = await runConcrete(temp, index, unit, result);
-      if (failure) {
+      const concrete = await runConcrete(temp, index, unit, result);
+      expectedByUnit.set(unit, concrete.resolvedExpected);
+      if (concrete.failure) {
         result.failure = {
-          ...failure,
+          ...concrete.failure,
           spec: unit.path,
           target: unit.fn.signature.name,
         };
@@ -180,6 +200,19 @@ export async function verifyIntegers(
         : error;
     }
   }
+  for (const unit of units) {
+    const vac = await checkIntegerVacuity(
+      unit,
+      expectedByUnit.get(unit) ?? [],
+    );
+    result.stubChecked += vac.checked;
+    result.stubRefuted += vac.refuted;
+    result.uncheckedExports += vac.unchecked;
+    if (vac.failure) {
+      result.failure = vac.failure;
+      return result;
+    }
+  }
   return result;
 }
 
@@ -188,7 +221,7 @@ async function runConcrete(
   index: number,
   unit: IntegerUnit,
   report: Result,
-): Promise<Diagnostic | undefined> {
+): Promise<{ resolvedExpected: IntegerValue[]; failure?: Diagnostic }> {
   const { spec, path, records, constraints, runnerModule } = unit;
   const examples = await checkExamples(
     temp,
@@ -200,16 +233,28 @@ async function runConcrete(
     runnerModule,
   );
   report.examples += examples.examples;
-  if (examples.failure) return examples.failure;
+  if (examples.failure) {
+    return {
+      resolvedExpected: examples.resolvedExpected,
+      failure: examples.failure,
+    };
+  }
 
   const scenario = await checkIntegerScenarios(temp, index, unit);
-  if (scenario.failure) return scenario.failure;
+  if (scenario.failure) {
+    return {
+      resolvedExpected: examples.resolvedExpected,
+      failure: scenario.failure,
+    };
+  }
 
   const runs = fuzzRuns(spec.integers?.fuzz ?? []);
-  if (!runs.length) return;
+  if (!runs.length) return { resolvedExpected: examples.resolvedExpected };
   const width = widthOf(spec, records);
   const badInput = checkFuzzInputs(spec, width, runs);
-  if (badInput) return badInput;
+  if (badInput) {
+    return { resolvedExpected: examples.resolvedExpected, failure: badInput };
+  }
   const outputs = await executeInputs(
     temp,
     `integer-fuzz-${index}`,
@@ -217,43 +262,15 @@ async function runConcrete(
     runnerModule,
     runs.map(({ args }) => args),
   );
+  if (outputs.length !== runs.length) {
+    throw new VerificationError(
+      "scenario",
+      `Expected ${runs.length} fuzz outputs, received ${outputs.length}.`,
+    );
+  }
   const fuzz = checkIntegerFuzz(spec, width, runs, outputs);
   report.fuzz += fuzz.fuzz;
-  return fuzz.failure;
-}
-
-export function valid(
-  value: IntegerValue | undefined,
-  type: string,
-  records: RecordShapes,
-): boolean {
-  if (type === "void") return value === null;
-  const inner = optionType(type);
-  if (inner) return value === null || valid(value, inner, records);
-  if (value === null) return false;
-  if (type === "bytes") return isBytes(value);
-  if (isBytes(value)) return false;
-  const elemWidth = arrayElementWidth(type);
-  if (elemWidth) {
-    return isArray(value) &&
-      value.array.every((item) =>
-        typeof item === "string" &&
-        BigInt.asIntN(elemWidth, BigInt(item)) === BigInt(item)
-      );
-  }
-  if (isArray(value)) return false;
-  if (type === "boolean") return typeof value === "boolean";
-  const width = integerWidth(type);
-  if (width) {
-    return typeof value === "string" &&
-      BigInt.asIntN(width, BigInt(value)) === BigInt(value);
-  }
-  const shape = fields(type, records);
-  return typeof value === "object" && !!shape &&
-    Object.keys(shape).length === Object.keys(value).length &&
-    Object.entries(shape).every(([name, type]) =>
-      valid(value[name], type, records)
-    );
+  return { resolvedExpected: examples.resolvedExpected, failure: fuzz.failure };
 }
 
 function exampleInput(
@@ -282,39 +299,6 @@ function exampleInput(
   return Object.fromEntries(entries);
 }
 
-export function generate(value: IntegerValue): string {
-  if (value === null) return "null";
-  if (isBytes(value)) return `new Uint8Array(${JSON.stringify(value.bytes)})`;
-  if (isArray(value)) {
-    return `[${value.array.map((item) => generate(item)).join(", ")}]`;
-  }
-  if (typeof value === "string") return `BigInt(${JSON.stringify(value)})`;
-  if (typeof value === "boolean") return String(value);
-  return `{${
-    Object.entries(value).map(([field, value]) =>
-      JSON.stringify(field) + ": " + generate(value)
-    ).join(", ")
-  }}`;
-}
-
-export function flattened(
-  inputs: Record<string, IntegerValue>,
-): [string, IntegerScalar | BytesValue | ArrayValue][] {
-  return Object.entries(inputs).flatMap<
-    [string, IntegerScalar | BytesValue | ArrayValue]
-  >((
-    [name, value],
-  ) =>
-    value === null
-      ? []
-      : typeof value === "object" && !isBytes(value) && !isArray(value)
-      ? Object.entries(value).map<[string, IntegerScalar]>((
-        [field, value],
-      ) => [name + "." + field, value])
-      : [[name, value]]
-  );
-}
-
 export function satisfiesInvariant(
   spec: Spec,
   width: number,
@@ -331,9 +315,10 @@ export function satisfiesInvariant(
       return rules.length === 0;
     }
     const terms = new Map(
-      Object.entries(value).map((
-        [field, scalar],
-      ) => [field, decodeValue(scalar)]),
+      Object.entries(value).map(([field, scalar]) => [
+        field,
+        decodeValue(scalar),
+      ]),
     );
     return rules.every(({ expression }) =>
       evaluateInteger(expression, terms, spec.overflow, width) === true
@@ -349,19 +334,25 @@ async function checkExamples(
   records: RecordShapes,
   constraints: Invariants,
   runnerModule: string,
-): Promise<Pick<Result, "examples" | "failure">> {
+): Promise<{
+  examples: number;
+  resolvedExpected: IntegerValue[];
+  failure?: Diagnostic;
+}> {
   const plan = spec.integers;
   const examples = await Promise.all(
     (plan?.examples ?? []).map((row) => resolveExample(path, row)),
   );
-  if (!examples.length) return { examples: 0 };
+  const resolvedExpected = examples.map((row) => row.expected);
+  if (!examples.length) return { examples: 0, resolvedExpected };
   const inputs = examples.map((row) => exampleInput(spec, row, records));
   const width = widthOf(spec, records);
-  for (const [index, row] of examples.entries()) {
-    const input = inputs[index] ?? {};
+  for (const [rowIdx, row] of examples.entries()) {
+    const input = inputs[rowIdx] ?? {};
     if (!satisfiesInvariant(spec, width, constraints, input)) {
       return {
-        examples: index,
+        examples: rowIdx,
+        resolvedExpected,
         failure: exampleFailure(
           row,
           input,
@@ -379,10 +370,11 @@ async function checkExamples(
       )
     ) {
       return {
-        examples: index,
+        examples: rowIdx,
+        resolvedExpected,
         failure: exampleFailure(
           row,
-          inputs[index] ?? {},
+          inputs[rowIdx] ?? {},
           undefined,
           "Example input violates a Given clause.",
         ),
@@ -396,21 +388,28 @@ async function checkExamples(
     runnerModule,
     examples.map(({ args }) => args),
   );
-  for (const [index, row] of examples.entries()) {
-    const actual = outputs[index];
+  if (outputs.length !== examples.length) {
+    throw new VerificationError(
+      "scenario",
+      `Expected ${examples.length} example outputs, received ${outputs.length}.`,
+    );
+  }
+  for (const [rowIdx, row] of examples.entries()) {
+    const actual = outputs[rowIdx];
     if (actual === undefined || !matchExample(actual, row.expected)) {
       return {
-        examples: index,
+        examples: rowIdx,
+        resolvedExpected,
         failure: exampleFailure(
           row,
-          inputs[index] ?? {},
-          outputs[index],
+          inputs[rowIdx] ?? {},
+          outputs[rowIdx],
           "Integer example return value does not match.",
         ),
       };
     }
   }
-  return { examples: examples.length };
+  return { examples: examples.length, resolvedExpected };
 }
 
 export async function executeInputs(
@@ -435,39 +434,6 @@ export async function executeInputs(
     temp,
     await prepareRunner(temp, name, code),
   );
-}
-
-export function matchExample(
-  actual: IntegerValue,
-  expected: IntegerValue,
-): boolean {
-  if (isBytes(actual) || isBytes(expected)) {
-    return isBytes(actual) && isBytes(expected) &&
-      actual.bytes.length === expected.bytes.length &&
-      actual.bytes.every((value, index) => value === expected.bytes[index]);
-  }
-  if (isArray(actual) || isArray(expected)) {
-    return isArray(actual) && isArray(expected) &&
-      actual.array.length === expected.array.length &&
-      actual.array.every((value, index) => value === expected.array[index]);
-  }
-  return equals(actual, expected);
-}
-
-export function exampleValue(
-  value: IntegerValue | undefined,
-): import("../model.ts").Value | undefined {
-  if (isBytes(value)) return byteWitness(value);
-  if (isArray(value)) return arrayWitness(value);
-  return value;
-}
-
-export function witnessInput(
-  value: IntegerScalar | BytesValue | ArrayValue,
-): IntegerScalar | string[] {
-  if (isBytes(value)) return byteWitness(value);
-  if (isArray(value)) return arrayWitness(value);
-  return value;
 }
 
 function exampleFailure(
