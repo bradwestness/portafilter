@@ -9,7 +9,7 @@ types and runs deterministic scenarios and examples; Z3 proves supported
 contracts.
 
 - **Package:** [`@bradwestness/portafilter` on JSR](https://jsr.io/@bradwestness/portafilter)
-- **Releases:** [GitHub Releases (`v0.5.0`)](https://github.com/bradwestness/portafilter/releases)
+- **Releases:** [GitHub Releases (`v0.6.0`)](https://github.com/bradwestness/portafilter/releases)
 - **Project site:** [portafilter.westness.cc](https://portafilter.westness.cc/)
 - **Upstream profile:** [`verifiedmark-ts/0.4`](https://github.com/bradwestness/verifiedmark/blob/main/profiles/typescript.md)
 
@@ -19,7 +19,7 @@ Install Deno 2.9 and put Z3 on your `PATH`, then run Portafilter directly from
 JSR without cloning:
 
 ```sh
-deno run -A jsr:@bradwestness/portafilter@0.5.0/cli verify ./src
+deno run -A jsr:@bradwestness/portafilter@0.6.0/cli verify ./src
 ```
 
 Or install the global CLI from JSR:

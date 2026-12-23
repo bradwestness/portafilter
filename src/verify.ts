@@ -50,7 +50,7 @@ export interface VerificationReport {
   };
 }
 
-const version = "0.5.0";
+const version = "0.6.0";
 
 function recordVacuity(
   report: VerificationReport,
