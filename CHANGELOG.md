@@ -2,7 +2,9 @@
 
 ## [Unreleased]
 
-- Support VerifiedMark Core `0.5` (`verifiedmark-core/0.5`), Report `0.5`
+## [0.6.0] - 2026-12-22
+
+- Support frozen VerifiedMark `v0.5.0` (`verifiedmark-core/0.5`), Report `0.5`
   (`verifiedmark-report/0.5`), AST `0.5` (`verifiedmark-ast/0.5`), and
   TypeScript Profile `0.4` (`verifiedmark-ts/0.4`) across both TypeScript
   (`*.ts.v.md`) and checked JavaScript (`*.js.v.md`):
@@ -22,7 +24,7 @@
     `vacuity` in `## Expect Failure`.
   - Preserve backward-compatible federation ingestion for `v0.2`/`v0.3`/`v0.4`
     attestations alongside `v0.5`, and update CI conformance checks to pin
-    VerifiedMark Core `0.5` (`b3069b53`) and run `--probe-05`.
+    VerifiedMark `v0.5.0` (`ae513244`) and run `--probe-05`.
 
 ## [0.5.0] - 2026-12-21
 

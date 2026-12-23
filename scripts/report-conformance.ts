@@ -1,6 +1,6 @@
 import { verify } from "../mod.ts";
 
-const pin = "b3069b530b5234969bcf865b048aa11a3e905fc1";
+const pin = "ae5132446998ae684436a29dc481da227708d18f";
 const root = Deno.cwd();
 const checkout = Deno.args[0] ?? "../verifiedmark";
 const profileCheckout = Deno.args[1] ?? checkout;

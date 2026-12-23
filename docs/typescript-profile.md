@@ -1,9 +1,9 @@
 # VerifiedMark TypeScript profile
 
-**Status:** Draft `verifiedmark-ts/0.4` ([canonical spec](https://github.com/bradwestness/verifiedmark/blob/main/profiles/typescript.md))\
+**Status:** Frozen `verifiedmark-ts/0.4` ([VerifiedMark `v0.5.0`](https://github.com/bradwestness/verifiedmark/blob/v0.5.0/profiles/typescript.md) · [canonical spec](https://github.com/bradwestness/verifiedmark/blob/main/profiles/typescript.md))\
 **Profile ID:** `verifiedmark-ts/0.4`\
-**Tool release:** [Portafilter](https://github.com/bradwestness/portafilter/releases) ([JSR `@bradwestness/portafilter`](https://jsr.io/@bradwestness/portafilter))\
-**Core baseline:** [VerifiedMark Core 0.5](https://github.com/bradwestness/verifiedmark/blob/main/SPEC.md) (`verifiedmark-core/0.5`)
+**Tool release:** [Portafilter `v0.6.0`](https://github.com/bradwestness/portafilter/releases/tag/v0.6.0) ([JSR `@bradwestness/portafilter`](https://jsr.io/@bradwestness/portafilter))\
+**Core baseline:** [VerifiedMark Core 0.5](https://github.com/bradwestness/verifiedmark/blob/v0.5.0/SPEC.md) (`verifiedmark-core/0.5`)
 
 Pair `name.ts.v.md` with `name.ts` and `name.js.v.md` with `name.js`.
 A Behavior section declares every named runtime function export. TypeScript
@@ -193,6 +193,6 @@ A negative specimen may declare an expected verification stage and diagnostic su
 
 Use the paired sources under `conformance/valid` and `conformance/invalid` for
 positive and negative implementation tests. A tool must fail closed on Core
-constructs and profile features it does not implement. This profile reference describes [Portafilter `v0.5.0`](https://github.com/bradwestness/portafilter/releases/tag/v0.5.0)
+constructs and profile features it does not implement. This profile reference describes [Portafilter `v0.6.0`](https://github.com/bradwestness/portafilter/releases/tag/v0.6.0)
 ([`jsr:@bradwestness/portafilter`](https://jsr.io/@bradwestness/portafilter))
-implementing `verifiedmark-ts/0.4` on VerifiedMark Core `0.5`.
+implementing frozen `verifiedmark-ts/0.4` as published in VerifiedMark `v0.5.0`.
