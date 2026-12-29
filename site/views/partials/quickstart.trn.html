@@ -1,0 +1,26 @@
+      <section id="getting-started" class="guide" aria-labelledby="guide-title">
+        <div>
+          <p class="section-label">Quick start</p>
+          <h2 id="guide-title">Verify directly from JSR</h2>
+          <p>
+            Install Deno 2.9 and put Z3 on your <code>PATH</code>, then run Portafilter directly from JSR or install the global CLI. Your application keeps zero runtime dependencies on Portafilter.
+          </p>
+          <div class="guide-links">
+            <a class="text-link" href="https://jsr.io/@bradwestness/portafilter">JSR Package</a>
+            <a class="text-link" href="https://github.com/bradwestness/portafilter/releases">GitHub Releases</a>
+            <a class="text-link" href="https://github.com/bradwestness/portafilter/wiki">Documentation Wiki</a>
+            <a class="text-link" href="https://github.com/bradwestness/portafilter/blob/main/examples/retry/retry.ts.v.md">Retry spec</a>
+          </div>
+        </div>
+        <pre><code><span class="tok-cm"># Run directly from JSR without cloning</span>
+deno run -A jsr:@bradwestness/portafilter@0.6.0/cli verify ./src
+
+<span class="tok-cm"># Or install the global CLI from JSR</span>
+deno install --global --name portafilter \
+  --allow-read --allow-write --allow-run=deno,z3 \
+  jsr:@bradwestness/portafilter/cli
+portafilter verify ./src --json
+
+<span class="tok-cm"># Add the programmatic API to a Deno project</span>
+deno add jsr:@bradwestness/portafilter</code></pre>
+      </section>

@@ -1,0 +1,91 @@
+      <section id="example" class="compare" aria-labelledby="example-title">
+        <div class="section-heading">
+          <div>
+            <p class="section-label">Spec to implementation</p>
+            <h2 id="example-title">One spec, TypeScript or checked JavaScript</h2>
+          </div>
+          <p>
+            Humans review the Markdown contract; Portafilter proves the <code>i64</code> bounds, <code>Counter</code> invariant, and <code>Option&lt;Counter&gt;</code> return in Z3 for either <code>*.ts</code> or JSDoc <code>*.js</code>.
+          </p>
+        </div>
+
+        <div class="compare-grid">
+          <article class="code-card spec-card">
+            <div class="code-head">
+              <span class="code-file">counter.ts.v.md / counter.js.v.md</span>
+              <span class="code-stamp">Human Reviewed</span>
+            </div>
+            <pre><code><span class="tok-kw"># counter</span>
+
+<span class="tok-ty">## Permissions</span>
+- Only: <span class="tok-str">`alloc`</span>
+
+<span class="tok-ty">## Limits</span>
+- Overflow: checked
+
+<span class="tok-ty">## Invariants</span>
+- <span class="tok-str">`Counter`</span>: <span class="tok-str">`1 &lt;= count &lt;= 100`</span>
+
+<span class="tok-ty">## Behavior</span>
+
+<span class="tok-fn">### `tryCounter(count: i64) -&gt; Option&lt;Counter&gt;`</span>
+
+- When <span class="tok-str">`count &lt; 1 or count &gt; 100`</span>,
+  returns <span class="tok-str">`result is None`</span>
+- When <span class="tok-str">`1 &lt;= count &lt;= 100`</span>,
+  returns <span class="tok-str">`result is Some and unwrap(result).count == count`</span>
+
+| count | returns                      |
+| ----- | ---------------------------- |
+| 0     | None                         |
+| 100   | Some(Counter { count: 100 }) |</code></pre>
+          </article>
+
+          <div class="impl-stack">
+            <article class="code-card impl-card">
+              <div class="code-head">
+                <span class="code-file">counter.ts</span>
+                <span class="code-stamp stamp-proved">TypeScript · Z3 Proved</span>
+              </div>
+              <pre><code><span class="tok-kw">type</span> <span class="tok-ty">Counter</span> = { <span class="tok-kw">readonly</span> count: <span class="tok-ty">bigint</span> };
+
+<span class="tok-kw">export function</span> <span class="tok-fn">tryCounter</span>(count: <span class="tok-ty">bigint</span>): <span class="tok-ty">Counter</span> | <span class="tok-kw">null</span> {
+  <span class="tok-kw">if</span> (count &lt; <span class="tok-num">1n</span> || count &gt; <span class="tok-num">100n</span>) <span class="tok-kw">return null</span>;
+  <span class="tok-kw">return</span> { count };
+}</code></pre>
+            </article>
+
+            <article class="code-card impl-card">
+              <div class="code-head">
+                <span class="code-file">counter.js</span>
+                <span class="code-stamp stamp-proved">Checked JS · checkJs + Z3</span>
+              </div>
+              <pre><code><span class="tok-cm">/** @typedef &#123;&#123; readonly count: bigint &#125;&#125; Counter */</span>
+
+<span class="tok-cm">/**
+ * @param {bigint} count
+ * @returns {Counter | null}
+ */</span>
+<span class="tok-kw">export function</span> <span class="tok-fn">tryCounter</span>(count) {
+  <span class="tok-kw">if</span> (count &lt; <span class="tok-num">1n</span> || count &gt; <span class="tok-num">100n</span>) <span class="tok-kw">return null</span>;
+  <span class="tok-kw">return</span> { count };
+}</code></pre>
+            </article>
+          </div>
+        </div>
+
+        <ul class="example-links">
+          <li>
+            <a href="https://github.com/bradwestness/portafilter/blob/main/conformance/valid/core/refund.ts.v.md"><code>refund.ts.v.md</code></a>
+            proves checked-overflow <code>i64</code> refund bounds beyond IEEE 754 safe integers.
+          </li>
+          <li>
+            <a href="https://github.com/bradwestness/portafilter/blob/main/conformance/valid/core/optional-counter.ts.v.md"><code>optional-counter.ts.v.md</code></a>
+            verifies immutable <code>readonly</code> record invariants on <code>Option&lt;Counter&gt;</code>.
+          </li>
+          <li>
+            <a href="https://github.com/bradwestness/portafilter/tree/main/examples/hacker-news">Hacker News reader</a>
+            verifies HTTP, JSON, and refresh-state decisions across a full web app.
+          </li>
+        </ul>
+      </section>

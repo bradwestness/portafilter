@@ -13,11 +13,22 @@
     "proseWrap": "preserve",
     "exclude": [
       "conformance/core-0.2.0/conformance/",
-      "conformance/core-0.2.0/schemas/"
+      "conformance/core-0.2.0/schemas/",
+      "site/views/",
+      "site/.trn/",
+      "site/client/.trn/",
+      ".terrane/",
+      "site-dist/"
     ]
   },
   "lint": {
-    "plugins": ["./scripts/complexity.ts"]
+    "plugins": ["./scripts/complexity.ts"],
+    "exclude": [
+      "site/.trn/",
+      "site/client/.trn/",
+      ".terrane/",
+      "site-dist/"
+    ]
   },
   "tasks": {
     "check": "deno check mod.ts cli.ts src/lower.ts src/lower-effects.ts src/lower-tests.ts tests/attestations.test.ts tests/portafilter.test.ts tests/core.test.ts tests/core-03.test.ts tests/core-05.test.ts tests/core-execution.test.ts tests/integer.test.ts tests/js-parity.test.ts tests/sequences-and-digests.test.ts tests/profile.test.ts tests/mutable-and-arrays.test.ts tests/mixed-width-and-budget.test.ts scripts/package.ts scripts/complexity.ts scripts/check-file-sizes.ts examples/retry/request.test.ts examples/hacker-news/reader.ts examples/hacker-news/reader.test.ts",

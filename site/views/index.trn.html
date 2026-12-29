@@ -1,0 +1,43 @@
+@extends('layouts/base.trn.html')
+@slot('title')Portafilter · VerifiedMark for TypeScript and JavaScript@endslot
+@slot('head_extra')
+    <meta name="description" content="Write VerifiedMark (*.ts.v.md, *.js.v.md) specs for frozen verifiedmark-ts/0.3, prove TypeScript and checked JavaScript contracts with Z3, and run deterministic scenarios with Deno.">
+    <meta name="author" content="Brad Westness">
+    <meta name="theme-color" content="#f6edde">
+    <meta property="og:site_name" content="Portafilter">
+    <meta property="og:title" content="Portafilter · VerifiedMark for TypeScript and JavaScript">
+    <meta property="og:description" content="Executable VerifiedMark (verifiedmark-ts/0.3) specs, Z3 formal proofs, and deterministic Deno scenarios for TypeScript and checked JavaScript.">
+    <meta property="og:type" content="website">
+    <meta property="og:url" content="https://portafilter.westness.cc/">
+    <meta property="og:image" content="https://portafilter.westness.cc/assets/portafilter.webp">
+    <meta property="og:image:alt" content="An espresso portafilter filled with ground coffee">
+    <meta name="twitter:card" content="summary_large_image">
+    <link rel="canonical" href="https://portafilter.westness.cc/">
+@endslot
+@slot('head_scripts')
+    <script type="application/ld+json">
+    {
+      "@context": "https://schema.org",
+      "@type": "SoftwareSourceCode",
+      "name": "Portafilter",
+      "version": "0.6.0",
+      "url": "https://portafilter.westness.cc/",
+      "codeRepository": "https://github.com/bradwestness/portafilter",
+      "programmingLanguage": ["TypeScript", "JavaScript"],
+      "runtimePlatform": "Deno",
+      "license": "https://opensource.org/licenses/MIT",
+      "author": {
+        "@type": "Person",
+        "name": "Brad Westness",
+        "url": "https://brad.westness.cc/about/"
+      }
+    }
+    </script>
+@endslot
+@slot('content')
+@include('partials/hero.trn.html')
+@include('partials/demo.trn.html')
+@include('partials/example.trn.html')
+@include('partials/profile.trn.html')
+@include('partials/quickstart.trn.html')
+@endslot
