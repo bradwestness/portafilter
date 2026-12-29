@@ -1,0 +1,57 @@
+; Pure-Terrane browser WebAssembly controller for `portafilter.westness.cc`.
+(module portafilter_site_client/main
+  (use ext/browser/js as js)
+  (use ext/browser/dom as dom)
+  (use ext/browser/device as dev)
+
+  (fn is_copy_ok
+    (params (ref status bytes))
+    (eff)
+    (ens (or (eq result true) (eq result false)))
+    (ret bool)
+    (body
+      (if (ne (len status) 2) (then (ret false)))
+      (if (and (eq (load_u8 status 0) 111) (eq (load_u8 status 1) 107))
+        (then (ret true)))
+      (ret false)))
+
+  (fn mount
+    (params)
+    (eff alloc dom)
+    (ret unit)
+    (body
+      (let btn (call js::query_el "#copy-install"))
+      (let cmd (call js::query_el "#install-cmd"))
+      (if (or (le btn 0) (le cmd 0))
+        (then
+          (do (call js::drop btn))
+          (do (call js::drop cmd))
+          (ret unit)))
+      (do (call js::drop cmd))
+      (let on_click (lambda js::JsHandler
+                      (cap)
+                      (params (val _e i64) (val _u i64))
+                      (let el (call js::query_el "#install-cmd"))
+                      (if (gt el 0)
+                        (then
+                          (let txt (call js::get_str el "textContent"))
+                          (do (call js::drop el))
+                          (let on_cp (lambda dom::JsCallback
+                                       (cap)
+                                       (params (ref st_s bytes))
+                                       (if (call is_copy_ok st_s)
+                                         (then
+                                           (do (call dom::add_class "#copy-install" "copied"))
+                                           (let on_reset (lambda dom::TimerHandler
+                                                           (cap)
+                                                           (params)
+                                                           (do (call dom::remove_class "#copy-install" "copied"))
+                                                           (ret unit)))
+                                           (do (call dom::set_timeout 1600 on_reset))))
+                                       (ret "")))
+                          (let _c (call dev::clipboard_write txt on_cp))))
+                      (ret 0)))
+      (do (call js::on_event btn "click" on_click))
+      (do (call js::drop btn))
+      (ret unit)))
+)

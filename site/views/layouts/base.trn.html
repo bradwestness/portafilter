@@ -1,0 +1,61 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>@yield('title', 'Portafilter · VerifiedMark for TypeScript and JavaScript')</title>
+    @yield('head_extra')
+    <link rel="icon" href="./assets/mark.svg" type="image/svg+xml">
+    <link rel="apple-touch-icon" href="./assets/logo.png">
+    <link rel="stylesheet" href="./styles.css">
+    @yield('head_scripts')
+  </head>
+  <body>
+    <a class="skip-link" href="#content">Skip to content</a>
+    <header class="masthead wrap">
+      <a class="wordmark" href="./" aria-label="Portafilter home">
+        <img width="36" height="36" src="./assets/mark.svg" alt="">
+        <span>Portafilter</span>
+        <span class="edition-tag">v0.6.0</span>
+      </a>
+      <nav aria-label="Main">
+        <a href="#demo-video">Video</a>
+        <a href="#example">Spec vs. Code</a>
+        <a href="#menu">Profile</a>
+        <a href="#getting-started">Quick Start</a>
+        <a href="https://github.com/bradwestness/portafilter/wiki">Wiki</a>
+        <a href="https://jsr.io/@bradwestness/portafilter">JSR</a>
+        <a href="https://github.com/bradwestness/portafilter/releases">Releases</a>
+        <a href="https://westness.cc/discord" title="Join #portafilter on the westness.cc Discord">Discord</a>
+        <a class="repository" href="https://github.com/bradwestness/portafilter">
+          GitHub
+          <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 17 17 7M7 7h10v10"></path></svg>
+        </a>
+      </nav>
+    </header>
+
+    <main id="content" class="wrap">
+      @yield('content')
+    </main>
+
+    <footer class="footer wrap">
+      <p>
+        Portafilter <code>v0.6.0</code> · Frozen <a href="https://github.com/bradwestness/verifiedmark/blob/main/profiles/typescript.md"><code>verifiedmark-ts/0.4</code></a> on VerifiedMark Core 0.5.
+      </p>
+      <div>
+        <a href="https://jsr.io/@bradwestness/portafilter">JSR</a>
+        <a href="https://github.com/bradwestness/portafilter/releases">Releases</a>
+        <a href="https://github.com/bradwestness/portafilter/wiki">Wiki</a>
+        <a href="https://github.com/bradwestness/portafilter/blob/main/docs/core-conformance.md">Conformance</a>
+        <a href="https://verifiedmark.westness.cc/">VerifiedMark</a>
+        <a href="https://westness.cc/discord" title="Join #portafilter on the westness.cc Discord">Discord (#portafilter)</a>
+        <a href="https://github.com/bradwestness/portafilter">GitHub</a>
+        <a href="https://github.com/bradwestness/portafilter/blob/main/LICENSE">MIT</a>
+        <span>Built with <a href="https://terrane.westness.cc/docs/Slipform.html">Slipform</a></span>
+        <span>by <a href="https://westness.cc">Brad Westness</a></span>
+      </div>
+    </footer>
+
+    <script type="module" src="./terrane.boot.mjs" data-wasm="./site.wasm"></script>
+  </body>
+</html>

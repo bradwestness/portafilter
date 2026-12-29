@@ -1,3 +1,6 @@
 /coverage/
 /*.tgz
 /examples/hacker-news/.build/
+/.terrane/
+/site-dist/
+**/.trn/build/
