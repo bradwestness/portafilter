@@ -31,9 +31,12 @@ jobs:
       - name: Install Z3
         run: sudo apt-get update && sudo apt-get install --no-install-recommends -y z3
       - name: Install Terrane
+        env:
+          TERRANE_VERSION: "1.1.0"
         run: |
           curl -fsSL https://raw.githubusercontent.com/bradwestness/terrane/main/install.sh | sh
           echo "$HOME/.terrane/bin" >> "$GITHUB_PATH"
+          "$HOME/.terrane/bin/terrane" --version
       - name: Verify and build site with Slipform + Tarmac
         run: |
           terrane verify site

@@ -8,12 +8,13 @@ directory.
 
 ## Permissions
 
-- Only: `alloc, io, fs, dom`
+- Only: `alloc, async, clock, fs, io, net, rng, dom`
 
 ## Dependencies
 
-- `std` (allow: `alloc, io, fs`)
+- `std` (allow: `alloc, async, clock, fs, io, net, rng`)
 - `ext/browser` (allow: `alloc, dom`)
+- `ext/slipform` (allow: `alloc, async, clock, fs, io, net, rng`)
 
 ## Entrypoint
 
@@ -21,7 +22,7 @@ directory.
 
 ## Limits
 
-- Wasm size: <= 512 KB
+- Wasm size: <= 768 KB
 - Memory: <= 16 MB
 - Fuel: <= 200,000,000
 - Overflow: checked
